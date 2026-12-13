@@ -463,7 +463,7 @@ export function parseLyric(ttmlText: string): TTMLLyric {
 			endTime: parsedEndTime,
 			ignoreSync: false,
 		};
-		let haveBg = false;
+		const bgLines: LyricLine[] = [];
 
 		const itunesKey = isBG
 			? parentItunesKey
@@ -566,12 +566,15 @@ export function parseLyric(ttmlText: string): TTMLLyric {
 				}
 			} else if (wordNode.nodeType === Node.ELEMENT_NODE) {
 				const wordEl = wordNode as Element;
-				const role = wordEl.getAttribute("ttm:role");
+				// Use the local attribute name instead of the literal `ttm:` prefix.
+				// XML namespace prefixes are aliases and may differ between TTML files.
+				const role = getAttr(wordEl, "role");
 
-				if (wordEl.nodeName === "span" && role) {
+				if (localName(wordEl) === "span" && role) {
 					if (role === "x-bg") {
 						parseLineElement(wordEl, true, line.isDuet, itunesKey);
-						haveBg = true;
+						const parsedBgLine = lyricLines.pop();
+						if (parsedBgLine) bgLines.push(parsedBgLine);
 					} else if (role === "x-translation") {
 						// 没有 Apple Music 样式翻译时才使用内嵌翻译
 						if (!line.translatedLyric) {
@@ -615,27 +618,59 @@ export function parseLyric(ttmlText: string): TTMLLyric {
 		}
 
 		if (line.isBG) {
-			const firstWord = line.words[0];
-			if (firstWord && /^[（(]/.test(firstWord.word)) {
-				firstWord.word = firstWord.word.substring(1);
-				if (firstWord.word.length === 0) {
-					line.words.shift();
+			// Pretty-printed TTML can put indentation-only text nodes before the
+			// first background word and after the last one. Skip those nodes when
+			// removing Apple Music's presentation parentheses, but leave all
+			// whitespace content and timing untouched.
+			const firstWord = line.words.find((word) => word.word.trim().length > 0);
+			if (firstWord) {
+				const firstTextIndex = firstWord.word.search(/\S/);
+				if (firstTextIndex >= 0 && /^[（(]$/.test(firstWord.word[firstTextIndex])) {
+					firstWord.word =
+						firstWord.word.slice(0, firstTextIndex) +
+						firstWord.word.slice(firstTextIndex + 1);
+					if (firstWord.word.trim().length === 0) {
+						line.words.splice(line.words.indexOf(firstWord), 1);
+					}
 				}
 			}
 
-			const lastWord = line.words[line.words.length - 1];
-			if (lastWord && /[)）]$/.test(lastWord.word)) {
-				lastWord.word = lastWord.word.substring(0, lastWord.word.length - 1);
-				if (lastWord.word.length === 0) {
-					line.words.pop();
+			const lastWord = [...line.words]
+				.reverse()
+				.find((word) => word.word.trim().length > 0);
+			if (lastWord) {
+				const lastTextIndex = lastWord.word.trimEnd().length - 1;
+				if (lastTextIndex >= 0 && /^[)）]$/.test(lastWord.word[lastTextIndex])) {
+					lastWord.word =
+						lastWord.word.slice(0, lastTextIndex) +
+						lastWord.word.slice(lastTextIndex + 1);
+					if (lastWord.word.trim().length === 0) {
+						line.words.splice(line.words.indexOf(lastWord), 1);
+					}
 				}
 			}
 		}
 
-		if (haveBg) {
-			const bgLine = lyricLines.pop();
-			lyricLines.push(line);
-			if (bgLine) lyricLines.push(bgLine);
+		if (bgLines.length > 0) {
+			// A <p> can start with its background vocal even when the first main
+			// word begins later. Compare actual timed words, not the container's
+			// begin attribute, to reproduce Apple Music's vertical ordering.
+			const getFirstTimedWordStart = (targetLine: LyricLine) => {
+				const timedWordStarts = targetLine.words
+					.filter((word) => word.word.trim().length > 0)
+					.map((word) => word.startTime);
+				return timedWordStarts.length > 0
+					? Math.min(...timedWordStarts)
+					: targetLine.startTime;
+			};
+			const mainWordStartTime = getFirstTimedWordStart(line);
+			const earlierBgLines = bgLines.filter(
+				(bgLine) => getFirstTimedWordStart(bgLine) < mainWordStartTime,
+			);
+			const laterBgLines = bgLines.filter(
+				(bgLine) => getFirstTimedWordStart(bgLine) >= mainWordStartTime,
+			);
+			lyricLines.push(...earlierBgLines, line, ...laterBgLines);
 		} else {
 			lyricLines.push(line);
 		}
