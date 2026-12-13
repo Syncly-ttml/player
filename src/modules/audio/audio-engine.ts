@@ -20,6 +20,21 @@ let auditionRafId: number | null = null;
 class AudioEngineWrapper extends EventTarget {
 	public engine: FFmpegAudioEngine;
 	private timeUpdateRafId: number | null = null;
+	private timeUpdateListeners = new Set<(time: number) => void>();
+
+	/** Subscribe to playback-time updates without triggering React state updates. */
+	onTimeUpdate(callback: (time: number) => void) {
+		this.timeUpdateListeners.add(callback);
+	}
+
+	offTimeUpdate(callback: (time: number) => void) {
+		this.timeUpdateListeners.delete(callback);
+	}
+
+	private emitTimeUpdate() {
+		const currentTime = this.engine.currentTime;
+		this.timeUpdateListeners.forEach((callback) => callback(currentTime));
+	}
 
 	//#region Audio context basics
 	private _ctx: AudioContext | null = null;
@@ -63,6 +78,7 @@ class AudioEngineWrapper extends EventTarget {
 
 		const loop = () => {
 			globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
+			this.emitTimeUpdate();
 			this.timeUpdateRafId = requestAnimationFrame(loop);
 		};
 		this.timeUpdateRafId = requestAnimationFrame(loop);
@@ -75,6 +91,7 @@ class AudioEngineWrapper extends EventTarget {
 		}
 
 		globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
+		this.emitTimeUpdate();
 	};
 
 	private setupEngineListeners() {
@@ -93,6 +110,7 @@ class AudioEngineWrapper extends EventTarget {
 		this.engine.addEventListener("timeupdate", () => {
 			if (!this.musicPlaying) {
 				globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
+				this.emitTimeUpdate();
 			}
 		});
 
@@ -176,6 +194,7 @@ class AudioEngineWrapper extends EventTarget {
 		this.engine.currentTime = this.clampMusicTime(offset);
 		if (!this.musicPlaying) {
 			globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
+			this.emitTimeUpdate();
 		}
 	}
 
@@ -224,6 +243,7 @@ class AudioEngineWrapper extends EventTarget {
 				this.engine.pause();
 				this.engine.currentTime = endTimeInSeconds;
 				globalStore.set(currentTimeAtom, (endTimeInSeconds * 1000) | 0);
+				this.emitTimeUpdate();
 				globalStore.set(auditionTimeAtom, null);
 				auditionRafId = null;
 			} else {
