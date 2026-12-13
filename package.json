@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build:tsc": "tsgo -b && vite build",
-    "build": "node scripts/patch-amll-animation.mjs && vite build",
+    "build": "vite build",
     "lint": "biome lint",
     "fmt": "biome format --write ./src",
     "preview": "vite preview",
