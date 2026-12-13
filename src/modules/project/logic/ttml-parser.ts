@@ -652,25 +652,12 @@ export function parseLyric(ttmlText: string): TTMLLyric {
 		}
 
 		if (bgLines.length > 0) {
-			// A <p> can start with its background vocal even when the first main
-			// word begins later. Compare actual timed words, not the container's
-			// begin attribute, to reproduce Apple Music's vertical ordering.
-			const getFirstTimedWordStart = (targetLine: LyricLine) => {
-				const timedWordStarts = targetLine.words
-					.filter((word) => word.word.trim().length > 0)
-					.map((word) => word.startTime);
-				return timedWordStarts.length > 0
-					? Math.min(...timedWordStarts)
-					: targetLine.startTime;
-			};
-			const mainWordStartTime = getFirstTimedWordStart(line);
-			const earlierBgLines = bgLines.filter(
-				(bgLine) => getFirstTimedWordStart(bgLine) < mainWordStartTime,
-			);
-			const laterBgLines = bgLines.filter(
-				(bgLine) => getFirstTimedWordStart(bgLine) >= mainWordStartTime,
-			);
-			lyricLines.push(...earlierBgLines, line, ...laterBgLines);
+			// Keep each background-vocal row immediately after the main line
+			// whose <p> contains its x-bg span. The editor's line-number logic
+			// makes an isBG row inherit the preceding main line's number.
+			// The x-bg word timestamps remain unchanged and are kept on the
+			// background words themselves; they must not change line ownership.
+			lyricLines.push(line, ...bgLines);
 		} else {
 			lyricLines.push(line);
 		}
