@@ -8638,7 +8638,6 @@ snapshots:
     dependencies:
       rsvp: 3.2.1
 
-  highlight.js@10.7.3: {}
 
   hoist-non-react-statics@3.3.2:
     dependencies:

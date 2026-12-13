@@ -1,61 +1,62 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
+// Temporary diagnostic helper. It deliberately does NOT patch the renderer:
+// the previous pattern did not match the actual published Core 0.6.0 bundle.
+// Print the real relevant bundle snippets in GitHub Actions so the next patch
+// can be based on the exact installed code instead of a guessed pattern.
 const require = createRequire(import.meta.url);
-const coreEntry = require.resolve("@applemusic-like-lyrics/core");
+
+let coreEntry;
+try {
+  coreEntry = require.resolve("@applemusic-like-lyrics/core");
+} catch (error) {
+  console.warn("[AMLL top-BG diagnostic] Could not resolve AMLL Core:", error);
+  process.exit(0);
+}
+
 const distDir = dirname(coreEntry);
-const files = ["amll-core.mjs", "amll-core.cjs"];
+console.log(`[AMLL top-BG diagnostic] Core entry: ${coreEntry}`);
 
-// AMLL's top-positioned background-vocal row is in normal flex layout.
-// The upstream renderer continuously changes margin-top while its spring
-// animation runs, forcing layout/reflow on every frame. Keep margin-top at
-// the two endpoint values and only write it when the active state changes.
-const originalPattern =
-  /const\s+currentMarginTop\s*=\s*-this\.lastBgHeight\s*\*\s*\(\s*1\s*-\s*activeProgress\s*\)\s*;\s*bgStyle\.marginTop\s*=\s*`\$\{currentMarginTop\.toFixed\(1\)\}px`\s*;/g;
-const patchedPattern =
-  /const\s+targetMarginTop\s*=\s*this\.isActive\s*\?\s*0\s*:\s*-this\.lastBgHeight\s*;/;
-const replacement = `const targetMarginTop = this.isActive ? 0 : -this.lastBgHeight;
-const targetMarginTopText = \`${"${targetMarginTop.toFixed(1)}px"}\`;
-if (bgStyle.marginTop !== targetMarginTopText) {
-  bgStyle.marginTop = targetMarginTopText;
-}`;
+let files;
+try {
+  files = await readdir(distDir);
+} catch (error) {
+  console.warn(`[AMLL top-BG diagnostic] Cannot list ${distDir}:`, error);
+  process.exit(0);
+}
 
-let patchedFiles = 0;
-let alreadyPatchedFiles = 0;
+const candidates = files.filter((name) => /amll-core.*\.(mjs|cjs|js)$/i.test(name));
+console.log(`[AMLL top-BG diagnostic] Bundle candidates: ${candidates.join(", ") || "none"}`);
 
-for (const filename of files) {
+const terms = /margin.?top|marginTop|bgWrapperTop|lastBgHeight|activeProgress|background/gi;
+const maxMatchesPerFile = 18;
+const radius = 260;
+
+for (const filename of candidates) {
   const path = join(distDir, filename);
-  const source = await readFile(path, "utf8");
-  const matches = source.match(originalPattern)?.length ?? 0;
-
-  if (matches > 0) {
-    const patched = source.replace(originalPattern, replacement);
-    await writeFile(path, patched, "utf8");
-    patchedFiles += 1;
-    console.log(
-      `[AMLL top-BG fix] ${filename}: patched ${matches} frame-by-frame margin update(s).`,
-    );
+  let source;
+  try {
+    source = await readFile(path, "utf8");
+  } catch (error) {
+    console.warn(`[AMLL top-BG diagnostic] Cannot read ${path}:`, error);
     continue;
   }
 
-  if (patchedPattern.test(source)) {
-    alreadyPatchedFiles += 1;
-    console.log(`[AMLL top-BG fix] ${filename}: already patched.`);
+  console.log(`\n[AMLL top-BG diagnostic] ${filename}: ${source.length} characters`);
+  const matches = [...source.matchAll(terms)].slice(0, maxMatchesPerFile);
+  if (matches.length === 0) {
+    console.log("[AMLL top-BG diagnostic] No matching terms found.");
     continue;
   }
 
-  throw new Error(
-    `[AMLL top-BG fix] Could not find the expected top-background margin animation in ${filename}. The installed AMLL core version may have changed; refusing to build with an unpatched renderer.`,
-  );
+  matches.forEach((match, index) => {
+    const start = Math.max(0, (match.index ?? 0) - radius);
+    const end = Math.min(source.length, (match.index ?? 0) + radius);
+    const snippet = source.slice(start, end).replace(/\s+/g, " ");
+    console.log(`\n[AMLL top-BG diagnostic] ${filename} match ${index + 1}: ${snippet}`);
+  });
 }
 
-if (patchedFiles === 0 && alreadyPatchedFiles !== files.length) {
-  throw new Error(
-    "[AMLL top-BG fix] No renderer files were patched or verified.",
-  );
-}
-
-console.log(
-  `[AMLL top-BG fix] Complete. Newly patched files: ${patchedFiles}; already patched: ${alreadyPatchedFiles}.`,
-);
+console.log("\n[AMLL top-BG diagnostic] Diagnostic complete. No renderer changes were made.");
