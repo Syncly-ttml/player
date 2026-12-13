@@ -517,7 +517,21 @@ export function parseLyric(ttmlText: string): TTMLLyric {
 				) {
 					continue;
 				}
-				return getTimedWordFromNode(node);
+
+				const timedWord = getTimedWordFromNode(node);
+				if (timedWord) return timedWord;
+
+				// Extension spans such as x-bg, x-translation, and x-roman are
+				// separate tracks, not the next word of the main line. Skip them
+				// when assigning timing to formatting whitespace around main words.
+				if (node.nodeType === Node.ELEMENT_NODE) {
+					const element = node as Element;
+					if (localName(element) === "span" && getAttr(element, "role")) {
+						continue;
+					}
+				}
+
+				return null;
 			}
 			return null;
 		}
