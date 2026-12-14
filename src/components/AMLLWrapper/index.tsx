@@ -1,10 +1,4 @@
-// #if AMLL_LOCAL_EXISTS
-// #warning Using local Apple Music Like Lyrics, skip importing css style
-// #else
 import "@applemusic-like-lyrics/core/style.css";
-
-// #endif
-
 // import { MaskObsceneWordsMode } from "@applemusic-like-lyrics/core";
 import {
 	LyricPlayer,
@@ -48,19 +42,14 @@ export const AMLLWrapper = memo(() => {
 
 	useEffect(() => {
 		const updateAMLLTime = (timeInSeconds: number) => {
-			playerRef.current?.lyricPlayer?.setCurrentTime(timeInSeconds * 1000);
+			if (playerRef.current?.lyricPlayer) {
+				playerRef.current.lyricPlayer.setCurrentTime(timeInSeconds * 1000);
+			}
 		};
 
 		updateAMLLTime(audioEngine.musicCurrentTime);
 		audioEngine.onTimeUpdate(updateAMLLTime);
 		return () => audioEngine.offTimeUpdate(updateAMLLTime);
-	}, []);
-
-	useEffect(() => {
-		const layoutTimer = window.setTimeout(() => {
-			playerRef.current?.lyricPlayer?.calcLayout(true);
-		}, 1500);
-		return () => window.clearTimeout(layoutTimer);
 	}, []);
 
 	return (

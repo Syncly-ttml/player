@@ -20,7 +20,7 @@ import {
 } from "@radix-ui/themes";
 import SuspensePlaceHolder from "$/components/SuspensePlaceHolder";
 import { TouchSyncPanel } from "$/modules/lyric-editor/components/TouchSyncPanel/index.tsx";
-import { log, error as logError } from "$/utils/logging.ts";
+import { createLogger } from "$/utils/logger.ts";
 import "@radix-ui/themes/styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -28,6 +28,7 @@ import { platform, version } from "@tauri-apps/plugin-os";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ErrorBoundary } from "react-error-boundary";
 import { useTranslation } from "react-i18next";
 import { ToastContainer, toast } from "react-toastify";
@@ -36,13 +37,15 @@ import semverGt from "semver/functions/gt";
 import styles from "./App.module.css";
 import DarkThemeDetector from "./components/DarkThemeDetector";
 import RibbonBar from "./components/RibbonBar";
+import { Sidebar } from "./components/Sidebar/index.tsx";
 import { TitleBar } from "./components/TitleBar";
 import { useFileOpener } from "./hooks/useFileOpener.ts";
 import AudioControls from "./modules/audio/components/index.tsx";
 import { useAudioFeedback } from "./modules/audio/hooks/useAudioFeedback.ts";
+import { useMediaSession } from "./modules/audio/hooks/useMediaSession.ts";
+import { DragGhostRenderer } from "./modules/lyric-drag/DragGhostRenderer.tsx";
 import { SyncKeyBinding } from "./modules/lyric-editor/components/sync-keybinding.tsx";
 import { AutosaveManager } from "./modules/project/autosave/AutosaveManager.tsx";
-import exportTTMLText from "./modules/project/logic/ttml-writer.ts";
 import { GlobalDragOverlay } from "./modules/project/modals/GlobalDragOverlay.tsx";
 import {
 	customBackgroundBlurAtom,
@@ -51,8 +54,13 @@ import {
 	customBackgroundImageInitAtom,
 	customBackgroundMaskAtom,
 	customBackgroundOpacityAtom,
-} from "./modules/settings/modals/customBackground";
+} from "./modules/settings/states/custom-background";
 import { showTouchSyncPanelAtom } from "./modules/settings/states/sync.ts";
+import {
+	amllToTTML,
+	ttmlLyricToAmllResult,
+} from "./modules/ttml-processor/index.ts";
+import { useTtmlErrorHandler } from "./modules/ttml-processor/useTtmlErrorHandler.ts";
 import { settingsDialogAtom, settingsTabAtom } from "./states/dialogs.ts";
 import {
 	isDarkThemeAtom,
@@ -67,13 +75,17 @@ const LyricLinesView = lazy(() => import("./modules/lyric-editor/components"));
 const AMLLWrapper = lazy(() => import("./components/AMLLWrapper"));
 const Dialogs = lazy(() => import("./components/Dialogs"));
 
+const appLogger = createLogger("App");
+
 const AppErrorPage = ({
 	error,
 	resetErrorBoundary,
 }: {
-	error: Error;
+	error: unknown;
 	resetErrorBoundary: () => void;
 }) => {
+	const handleTtmlError = useTtmlErrorHandler();
+
 	const store = useStore();
 	const { t } = useTranslation();
 
@@ -91,11 +103,18 @@ const AppErrorPage = ({
 					<Button
 						onClick={() => {
 							try {
-								const ttmlText = exportTTMLText(store.get(lyricLinesAtom));
-								const b = new Blob([ttmlText], { type: "text/plain" });
-								saveFile(b, "lyric.ttml").catch(logError);
+								const amllResult = ttmlLyricToAmllResult(
+									store.get(lyricLinesAtom),
+								);
+								const result = amllToTTML(amllResult);
+								if (!result.success) {
+									handleTtmlError(result.error, `Error when generating TTML`);
+									return;
+								}
+								const b = new Blob([result.data], { type: "text/xml" });
+								saveFile(b, "lyric.ttml").catch(appLogger.error);
 							} catch (e) {
-								logError("Failed to save TTML file", e);
+								appLogger.error("Failed to save TTML file", e);
 							}
 						}}
 					>
@@ -160,13 +179,15 @@ function App() {
 			hasNotifiedRef.current = true;
 
 			toast.info(
-				<div>
-					<div style={{ fontWeight: "bold" }}>
-						{t("app.update.updateAvailable", "发现新版本: {version}", {
-							version: update.version,
-						})}
+				() => (
+					<div>
+						<div style={{ fontWeight: "bold" }}>
+							{t("app.update.updateAvailable", "发现新版本: {version}", {
+								version: update.version,
+							})}
+						</div>
 					</div>
-				</div>,
+				),
 				{
 					autoClose: 5000,
 					onClick: () => {
@@ -181,6 +202,7 @@ function App() {
 	const setIsGlobalDragging = useSetAtom(isGlobalFileDraggingAtom);
 	const { openFile } = useFileOpener();
 	useAudioFeedback();
+	useMediaSession();
 
 	useEffect(() => {
 		if (!import.meta.env.TAURI_ENV_PLATFORM) {
@@ -195,7 +217,7 @@ function App() {
 			} | null = await invoke("get_open_file_data");
 
 			if (file) {
-				log("File data from tauri args", file);
+				appLogger.debug("File data from tauri args", file);
 
 				const fileObj = new File([file.data], file.filename, {
 					type: "text/plain",
@@ -318,41 +340,44 @@ function App() {
 					<Flex direction="column" height="100vh">
 						<TitleBar />
 						<RibbonBar />
-						<Box flexGrow="1" overflow="hidden">
-							<AnimatePresence mode="wait">
-								{toolMode !== ToolMode.Preview && (
-									<SuspensePlaceHolder key="edit">
-										<motion.div
-											layout="position"
-											style={{
-												height: "100%",
-												maxHeight: "100%",
-												overflowY: "hidden",
-											}}
-											initial={{ opacity: 0 }}
-											animate={{ opacity: 1 }}
-											exit={{ opacity: 0 }}
-										>
-											<LyricLinesView key="edit" />
-										</motion.div>
-									</SuspensePlaceHolder>
-								)}
-								{toolMode === ToolMode.Preview && (
-									<SuspensePlaceHolder key="amll-preview">
-										<Box height="100%" key="amll-preview" p="2" asChild>
+						<Flex flexGrow="1" overflow="hidden" direction="row" mt="2">
+							<Sidebar />
+							<Box flexGrow="1" overflow="hidden" minWidth="0">
+								<AnimatePresence mode="wait">
+									{toolMode !== ToolMode.Preview && (
+										<SuspensePlaceHolder key="edit">
 											<motion.div
 												layout="position"
+												style={{
+													height: "100%",
+													maxHeight: "100%",
+													overflowY: "hidden",
+												}}
 												initial={{ opacity: 0 }}
 												animate={{ opacity: 1 }}
 												exit={{ opacity: 0 }}
 											>
-												<AMLLWrapper />
+												<LyricLinesView key="edit" />
 											</motion.div>
-										</Box>
-									</SuspensePlaceHolder>
-								)}
-							</AnimatePresence>
-						</Box>
+										</SuspensePlaceHolder>
+									)}
+									{toolMode === ToolMode.Preview && (
+										<SuspensePlaceHolder key="amll-preview">
+											<Box height="100%" key="amll-preview" p="2" asChild>
+												<motion.div
+													layout="position"
+													initial={{ opacity: 0 }}
+													animate={{ opacity: 1 }}
+													exit={{ opacity: 0 }}
+												>
+													<AMLLWrapper />
+												</motion.div>
+											</Box>
+										</SuspensePlaceHolder>
+									)}
+								</AnimatePresence>
+							</Box>
+						</Flex>
 						{showTouchSyncPanel && toolMode === ToolMode.Sync && (
 							<TouchSyncPanel />
 						)}
@@ -363,8 +388,15 @@ function App() {
 					<Suspense fallback={null}>
 						<Dialogs />
 					</Suspense>
-					<ToastContainer theme={effectiveTheme} />
+					<DragGhostRenderer />
 				</div>
+
+				{createPortal(
+					<Theme appearance={effectiveTheme} style={{ display: "contents" }}>
+						<ToastContainer theme={effectiveTheme} />
+					</Theme>,
+					document.body,
+				)}
 			</ErrorBoundary>
 		</Theme>
 	);

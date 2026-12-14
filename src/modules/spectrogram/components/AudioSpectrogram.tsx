@@ -2,6 +2,7 @@ import {
 	EyeFilled,
 	EyeOffFilled,
 	MusicNote2Filled,
+	Timer16Regular,
 } from "@fluentui/react-icons";
 import {
 	Button,
@@ -25,11 +26,11 @@ import {
 import { useTranslation } from "react-i18next";
 import { useFileOpener } from "$/hooks/useFileOpener.ts";
 import { audioEngine } from "$/modules/audio/audio-engine.ts";
+import { useBpmTapEngine } from "$/modules/audio/hooks";
 import {
 	audioEngineStateAtom,
-	auditionTimeAtom,
 	currentDurationAtom,
-	currentTimeAtom,
+	isAuditioningAtom,
 	pcmDataReadyAtom,
 } from "$/modules/audio/states/index.ts";
 import { useScrubbing } from "$/modules/spectrogram/hooks/useScrubbing";
@@ -39,6 +40,7 @@ import { useSpectrogramWorker } from "$/modules/spectrogram/hooks/useSpectrogram
 import { useTimelineEditing } from "$/modules/spectrogram/hooks/useTimelineEditing.ts";
 import {
 	currentPaletteAtom,
+	showBeatLinesAtom,
 	spectrogramContainerWidthAtom,
 	spectrogramGainAtom,
 	spectrogramHeightAtom,
@@ -49,6 +51,7 @@ import { isDraggingAtom } from "$/modules/spectrogram/states/dnd.ts";
 import { selectedLinesAtom, showUnselectedLinesAtom } from "$/states/main.ts";
 import { msToTimestamp } from "$/utils/timestamp.ts";
 import styles from "./AudioSpectrogram.module.css";
+import { BeatLinesOverlay } from "./BeatLinesOverlay.tsx";
 import { LyricTimelineOverlay } from "./LyricTimelineOverlay.tsx";
 import {
 	type ISpectrogramContext,
@@ -56,7 +59,7 @@ import {
 } from "./SpectrogramContext.ts";
 import { TileComponent, type TileComponentProps } from "./TileComponent.tsx";
 import {
-	RULER_HEIGHT,
+	DEFAULT_RULER_HEIGHT,
 	TimelineRuler,
 	type TimelineRulerHandle,
 } from "./TimelineRuler.tsx";
@@ -68,17 +71,32 @@ export const AudioSpectrogram: FC = () => {
 	const pcmDataReady = useAtomValue(pcmDataReadyAtom);
 	const currentDurationMs = useAtomValue(currentDurationAtom);
 	const engineState = useAtomValue(audioEngineStateAtom);
-	const currentTimeInMs = useAtomValue(currentTimeAtom);
-	const setCurrentTime = useSetAtom(currentTimeAtom);
-	const currentTime = currentTimeInMs / 1000;
-	const auditionTime = useAtomValue(auditionTimeAtom);
 	const selectedLines = useAtomValue(selectedLinesAtom);
+
+	const isAuditioning = useAtomValue(isAuditioningAtom);
+	const playheadCursorRef = useRef<HTMLDivElement>(null);
+	const playheadScrubHandleRef = useRef<HTMLDivElement>(null);
+	const auditionCursorRef = useRef<HTMLDivElement>(null);
 
 	const [gain, setGain] = useAtom(spectrogramGainAtom);
 	const [dataHeight, setDataHeight] = useAtom(spectrogramHeightAtom);
 	const [showUnselectedLines, setShowUnselectedLines] = useAtom(
 		showUnselectedLinesAtom,
 	);
+	const [showBeatLines, setShowBeatLines] = useAtom(showBeatLinesAtom);
+
+	const { setTapMode, isSpectrogramTapMode, totalTapCount, triggerTap } =
+		useBpmTapEngine();
+
+	useEffect(() => {
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && isSpectrogramTapMode) {
+				setTapMode("off");
+			}
+		};
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, [isSpectrogramTapMode, setTapMode]);
 
 	const { height: uiHeight, resizeHandleProps } = useSpectrogramResize({
 		initialHeight: dataHeight,
@@ -97,6 +115,47 @@ export const AudioSpectrogram: FC = () => {
 		containerWidth,
 		pcmDataReady,
 	);
+
+	const viewStateRef = useRef({ zoom, scrollLeft, containerWidth });
+
+	useLayoutEffect(() => {
+		viewStateRef.current = { zoom, scrollLeft, containerWidth };
+	}, [zoom, scrollLeft, containerWidth]);
+
+	const syncCursorsToDOM = useCallback((timeInSeconds: number) => {
+		const { zoom, scrollLeft, containerWidth } = viewStateRef.current;
+
+		const cursorPosition = timeInSeconds * zoom;
+		const handleLeftPosition = cursorPosition - scrollLeft;
+
+		if (playheadCursorRef.current) {
+			playheadCursorRef.current.style.left = `${cursorPosition}px`;
+		}
+
+		if (auditionCursorRef.current) {
+			auditionCursorRef.current.style.left = `${cursorPosition}px`;
+		}
+
+		if (playheadScrubHandleRef.current) {
+			playheadScrubHandleRef.current.style.left = `${handleLeftPosition}px`;
+			playheadScrubHandleRef.current.style.display =
+				handleLeftPosition < 0 || handleLeftPosition > containerWidth
+					? "none"
+					: "block";
+		}
+	}, []);
+
+	useEffect(() => {
+		syncCursorsToDOM(audioEngine.musicCurrentTime);
+		audioEngine.onTimeUpdate(syncCursorsToDOM);
+
+		return () => audioEngine.offTimeUpdate(syncCursorsToDOM);
+	}, [syncCursorsToDOM]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 因为暂停时不发射进度，依赖视口状态作为 Trigger 强制同步游标
+	useEffect(() => {
+		syncCursorsToDOM(audioEngine.musicCurrentTime);
+	}, [zoom, scrollLeft, containerWidth, syncCursorsToDOM]);
 
 	const [isHovering, setIsHovering] = useState(false);
 	const hoverPx = useAtomValue(spectrogramHoverPxAtom);
@@ -232,7 +291,6 @@ export const AudioSpectrogram: FC = () => {
 
 	const handleRulerSeek = (timeInSeconds: number) => {
 		audioEngine.seekMusic(timeInSeconds);
-		setCurrentTime(Math.round(timeInSeconds * 1000));
 	};
 
 	useLayoutEffect(() => {
@@ -281,15 +339,17 @@ export const AudioSpectrogram: FC = () => {
 
 	const totalWidth =
 		currentDurationMs > 0 ? (currentDurationMs / 1000) * zoom : 0;
-	const cursorPosition = currentTime * zoom;
-	const auditionCursorPosition = auditionTime ? auditionTime * zoom : null;
-	const handleLeftPosition = cursorPosition - scrollLeft;
 
 	let hoverTimeFormatted = msToTimestamp(hoverTimeMs);
 	let tooltipBgColor: string | undefined;
 	let hoverLineColor: string | undefined;
 
-	if (isInvalidEndTime) {
+	if (isSpectrogramTapMode) {
+		const nextBeatIndex = totalTapCount + 1;
+		hoverTimeFormatted = `${t("spectrogram.clickToCalibrateBeatN", "点击校准第 {{n}} 拍", { n: nextBeatIndex })}: ${hoverTimeFormatted}`;
+		tooltipBgColor = "var(--green-9)";
+		hoverLineColor = "var(--green-9)";
+	} else if (isInvalidEndTime) {
 		hoverTimeFormatted = t("spectrogram.invalidEndTime", "不能选择此结束时间");
 		tooltipBgColor = "var(--red-9)";
 		hoverLineColor = "var(--red-9)";
@@ -311,6 +371,22 @@ export const AudioSpectrogram: FC = () => {
 	const gainPercent = ((gain - minGain) / (maxGain - minGain)) * 100;
 	const THUMB_HEIGHT_PX = 13;
 	const thumbOffsetPx = (0.5 - gainPercent / 100) * THUMB_HEIGHT_PX;
+
+	const handleSpectrogramMouseDown = (
+		event: React.MouseEvent<HTMLDivElement>,
+	) => {
+		if (isSpectrogramTapMode) {
+			event.preventDefault();
+			event.stopPropagation();
+			const rect = event.currentTarget.getBoundingClientRect();
+			const x = event.clientX - rect.left;
+			const clickX = scrollLeft + x;
+			const clickTimeSeconds = clickX / zoom;
+			triggerTap(clickTimeSeconds);
+			return;
+		}
+		handleContainerMouseDown(event);
+	};
 
 	return (
 		<div
@@ -391,6 +467,7 @@ export const AudioSpectrogram: FC = () => {
 					) : (
 						<>
 							<TimelineRuler
+								height={30}
 								ref={rulerRef}
 								zoom={zoom}
 								duration={currentDurationMs / 1000}
@@ -415,7 +492,7 @@ export const AudioSpectrogram: FC = () => {
 										className={`${styles.rulerHoverFade} ${styles.rulerHoverFadeLeft}`}
 										style={{
 											width: `${hoverPx}px`,
-											height: `${RULER_HEIGHT}px`,
+											height: `${DEFAULT_RULER_HEIGHT}px`,
 											opacity: isHovering ? 1 : 0,
 										}}
 									/>
@@ -424,7 +501,7 @@ export const AudioSpectrogram: FC = () => {
 										className={`${styles.rulerHoverFade} ${styles.rulerHoverFadeRight}`}
 										style={{
 											left: `${hoverPx}px`,
-											height: `${RULER_HEIGHT}px`,
+											height: `${DEFAULT_RULER_HEIGHT}px`,
 											opacity: isHovering ? 1 : 0,
 										}}
 									/>
@@ -432,14 +509,10 @@ export const AudioSpectrogram: FC = () => {
 							)}
 
 							<div
+								ref={playheadScrubHandleRef}
 								className={styles.playheadScrubHandle}
 								style={{
-									left: `${handleLeftPosition}px`,
-									display:
-										handleLeftPosition < 0 ||
-										handleLeftPosition > containerWidth
-											? "none"
-											: "block",
+									display: "none",
 								}}
 								onMouseDown={handleScrubStart}
 							/>
@@ -450,7 +523,7 @@ export const AudioSpectrogram: FC = () => {
 								onMouseEnter={handleMouseEnter}
 								onMouseLeave={handleMouseLeave}
 								onMouseMove={handleMouseMove}
-								onMouseDown={handleContainerMouseDown}
+								onMouseDown={handleSpectrogramMouseDown}
 								onContextMenu={(e) => e.preventDefault()}
 								role="group"
 							>
@@ -465,10 +538,8 @@ export const AudioSpectrogram: FC = () => {
 										<TileComponent key={tile.tileId} {...tile} />
 									))}
 									<div
+										ref={playheadCursorRef}
 										className={styles.playheadCursor}
-										style={{
-											left: `${cursorPosition}px`,
-										}}
 									/>
 
 									{pendingCursorPosition !== null && (
@@ -479,12 +550,10 @@ export const AudioSpectrogram: FC = () => {
 											}}
 										/>
 									)}
-									{auditionCursorPosition !== null && (
+									{isAuditioning && (
 										<div
+											ref={auditionCursorRef}
 											className={styles.auditionCursor}
-											style={{
-												left: `${auditionCursorPosition}px`,
-											}}
 										/>
 									)}
 									{showRangePreview && previewStyle && (
@@ -495,6 +564,9 @@ export const AudioSpectrogram: FC = () => {
 									)}
 									<SpectrogramContext.Provider value={contextValue}>
 										<Theme appearance="dark">
+											{showBeatLines && (
+												<BeatLinesOverlay clientWidth={containerWidth} />
+											)}
 											<LyricTimelineOverlay
 												clientWidth={containerWidth}
 												hiddenLineIds={showRangePreview ? selectedLines : null}
@@ -522,6 +594,17 @@ export const AudioSpectrogram: FC = () => {
 				</div>
 
 				<div className={`${styles.sidebar} ${styles.rightSidebar}`}>
+					<Tooltip
+						content={t("spectrogram.showBeatLines", "在频谱图上显示拍子")}
+						side="left"
+					>
+						<IconButton
+							variant={showBeatLines ? "solid" : "outline"}
+							onClick={() => setShowBeatLines((prev) => !prev)}
+						>
+							<Timer16Regular />
+						</IconButton>
+					</Tooltip>
 					<Tooltip
 						content={t("spectrogram.showUnselectedLines", "显示未选中行")}
 						side="left"

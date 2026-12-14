@@ -1,3 +1,27 @@
+@font-face {
+	font-family: "Google Sans Code";
+	src:
+		url("./assets/fonts/GoogleSansCode-VariableFont_MONO,wght.ttf")
+		format("truetype-variations"),
+		url("./assets/fonts/GoogleSansCode-VariableFont_MONO,wght.ttf")
+		format("truetype");
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Google Sans Code";
+	src:
+		url("./assets/fonts/GoogleSansCode-Italic-VariableFont_MONO,wght.ttf")
+		format("truetype-variations"),
+		url("./assets/fonts/GoogleSansCode-Italic-VariableFont_MONO,wght.ttf")
+		format("truetype");
+	font-weight: 100 900;
+	font-style: italic;
+	font-display: swap;
+}
+
 :root {
 	font-family: "MiSans", Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
 	line-height: 1.5;
@@ -6,7 +30,6 @@
 	color: rgba(255, 255, 255, 0.87);
 	background-color: transparent;
 
-	font-synthesis: none;
 	text-rendering: optimizeLegibility;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
@@ -15,6 +38,11 @@
 .radix-themes {
 	--default-font-family:
 		"MiSans", Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+
+	--default-font-family-mono:
+		"Google Sans Code", ui-monospace, SFMono-Regular, "SF Pro Mono",
+		"JetBrains Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+		"MiSans", monospace;
 }
 
 ::-webkit-scrollbar-track {
@@ -58,4 +86,9 @@
 .amll-lyric-player {
 	margin: 0 !important;
 	padding: 0 !important;
+}
+
+.Toastify__toast-container {
+	/* 避免 Radix UI 锁定焦点时把 Toast 也加上 pointer-events: none; 吞掉鼠标事件 */
+	pointer-events: auto;
 }

@@ -1,6 +1,7 @@
 name: 构建 Tauri 桌面版本
 on:
-  workflow_dispatch:
+  - push
+  - workflow_dispatch
 
 permissions:
   contents: write

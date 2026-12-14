@@ -5,6 +5,7 @@ import type {
 	TileGenerationParams,
 	WorkerResponse,
 } from "$/modules/spectrogram/workers/types";
+import { spectrogramLogger } from "../logger";
 
 const MAX_CACHED_TILES = 70;
 
@@ -26,8 +27,10 @@ class SpectrogramWorkerClient {
 			reject: (err: Error) => void;
 		}
 	>();
+	private onInitCompleteCallback?: () => void;
 
-	constructor() {
+	constructor(onInitComplete?: () => void) {
+		this.onInitCompleteCallback = onInitComplete;
 		this.worker = new Worker(
 			new URL("../workers/spectrogram.worker.ts", import.meta.url),
 			{ type: "module" },
@@ -37,7 +40,9 @@ class SpectrogramWorkerClient {
 
 	private handleMessage(event: MessageEvent<WorkerResponse>) {
 		const msg = event.data;
-		if (msg.type === "TILE_READY") {
+		if (msg.type === "INIT_COMPLETE") {
+			this.onInitCompleteCallback?.();
+		} else if (msg.type === "TILE_READY") {
 			const request = this.pendingRequests.get(msg.reqId);
 			if (request) {
 				request.resolve(msg.imageBitmap);
@@ -48,7 +53,7 @@ class SpectrogramWorkerClient {
 		} else if (msg.type === "ERROR") {
 			const request = this.pendingRequests.get(msg.reqId);
 			if (request) {
-				console.warn(`Worker Error req ${msg.reqId}:`, msg.message);
+				spectrogramLogger.warn(`Worker Error req ${msg.reqId}:`, msg.message);
 				request.reject(new Error(msg.message));
 				this.pendingRequests.delete(msg.reqId);
 			}
@@ -91,6 +96,7 @@ export const useSpectrogramWorker = (
 	paletteData: Uint8Array,
 ) => {
 	const clientRef = useRef<SpectrogramWorkerClient | null>(null);
+	const [isWorkerReady, setIsWorkerReady] = useState(false);
 	const tileCache = useRef<LRUCache<string, TileEntry>>(
 		new LRUCache(MAX_CACHED_TILES, (_key, entry) => {
 			entry.bitmap.close();
@@ -108,7 +114,10 @@ export const useSpectrogramWorker = (
 	}, [paletteData]);
 
 	useEffect(() => {
-		const client = new SpectrogramWorkerClient();
+		const client = new SpectrogramWorkerClient(() => {
+			setIsWorkerReady(true);
+			setLastTileTimestamp(Date.now());
+		});
 		clientRef.current = client;
 
 		if (paletteDataRef.current) {
@@ -120,27 +129,25 @@ export const useSpectrogramWorker = (
 
 	useEffect(() => {
 		if (pcmDataReady && clientRef.current && durationInMs > 0) {
+			setIsWorkerReady(false);
 			tileCache.current.clear();
 			activeRequests.current.clear();
 
 			const durationInSeconds = durationInMs / 1000;
-			clientRef.current.initAudio(48000, durationInSeconds);
+			clientRef.current.initAudio(44100, durationInSeconds);
 
 			if (paletteDataRef.current) {
 				clientRef.current.setPalette(paletteDataRef.current);
 			}
-
-			setTimeout(() => {
-				setLastTileTimestamp(Date.now());
-			}, 100);
 		} else if (!pcmDataReady && clientRef.current) {
+			setIsWorkerReady(false);
 			clientRef.current.releaseAudio();
 		}
 	}, [pcmDataReady, durationInMs]);
 
 	const requestTileIfNeeded = useCallback(
 		async (params: TileGenerationParams) => {
-			if (!clientRef.current) return;
+			if (!clientRef.current || !isWorkerReady) return;
 
 			const cacheKey = `tile-${params.tileIndex}`;
 			const requestFingerprint = `${params.tileIndex}-w${params.tileWidthPx}-h${params.height}-g${params.gain}-p${params.paletteId}`;
@@ -170,14 +177,14 @@ export const useSpectrogramWorker = (
 
 					setLastTileTimestamp(Date.now());
 				} catch (err) {
-					console.error("生成频谱图瓦片失败", err);
+					spectrogramLogger.error("生成频谱图瓦片失败", err);
 				} finally {
 					activeRequests.current.delete(requestFingerprint);
 				}
 			}
 		},
-		[],
+		[isWorkerReady],
 	);
 
-	return { tileCache, requestTileIfNeeded, lastTileTimestamp };
+	return { tileCache, requestTileIfNeeded, lastTileTimestamp, isWorkerReady };
 };

@@ -22,9 +22,7 @@ import "react-toastify/dist/ReactToastify.css";
 import App from "./App.tsx";
 import "./i18n/index.ts";
 import "./index.css";
-// GitHub Pages uses public/coi-serviceworker.js for SharedArrayBuffer support.
-// Do not register the Workbox service worker in the same scope.
-// import "./utils/pwa.tsx";
+import "./utils/pwa.tsx";
 import { globalStore } from "./states/store.ts";
 
 async function startApp() {

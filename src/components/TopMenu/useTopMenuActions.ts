@@ -6,15 +6,16 @@ import { useTranslation } from "react-i18next";
 import saveFile from "save-file";
 import { uid } from "uid";
 import { useFileOpener } from "$/hooks/useFileOpener.ts";
-import exportTTMLText from "$/modules/project/logic/ttml-writer";
-import { applyRomanizationWarnings } from "$/modules/segmentation/utils/Transliteration/roman-warning";
-import { predictLineRomanization } from "$/modules/segmentation/utils/Transliteration/distributor";
+import { applyGeneratedRuby } from "$/modules/lyric-editor/utils/ruby-generator";
 import {
 	segmentLyricLines,
 	segmentWord,
 } from "$/modules/segmentation/utils/segmentation";
+import { predictLineRomanization } from "$/modules/segmentation/utils/Transliteration/distributor";
+import { applyRomanizationWarnings } from "$/modules/segmentation/utils/Transliteration/roman-warning";
 import { useSegmentationConfig } from "$/modules/segmentation/utils/useSegmentationConfig";
-import { applyGeneratedRuby } from "$/modules/lyric-editor/utils/ruby-generator";
+import { amllToTTML, ttmlLyricToAmllResult } from "$/modules/ttml-processor";
+import { useTtmlErrorHandler } from "$/modules/ttml-processor/useTtmlErrorHandler";
 import {
 	advancedSegmentationDialogAtom,
 	confirmDialogAtom,
@@ -23,6 +24,7 @@ import {
 	metadataEditorDialogAtom,
 	settingsDialogAtom,
 	submitToAMLLDBDialogAtom,
+	syllableSmoothingDialogAtom,
 	timeShiftDialogAtom,
 } from "$/states/dialogs.ts";
 import {
@@ -49,7 +51,9 @@ import {
 	undoLyricLinesAtom,
 } from "$/states/main.ts";
 import { type LyricWord, type LyricWordBase, newLyricWord } from "$/types/ttml";
-import { error, log } from "$/utils/logging.ts";
+import { createLogger } from "$/utils/logger";
+
+const topMenuLogger = createLogger("TopMenu");
 
 export const useTopMenuActions = () => {
 	const { t } = useTranslation();
@@ -67,6 +71,7 @@ export const useTopMenuActions = () => {
 		advancedSegmentationDialogAtom,
 	);
 	const setTimeShiftDialog = useSetAtom(timeShiftDialogAtom);
+	const setSyllableSmoothingDialog = useSetAtom(syllableSmoothingDialogAtom);
 	const { openFile } = useFileOpener();
 	const setProjectId = useSetAtom(projectIdAtom);
 	const { config: segmentationConfig } = useSegmentationConfig();
@@ -81,6 +86,7 @@ export const useTopMenuActions = () => {
 		keySelectWordsOfMatchedSelectionAtom,
 	);
 	const deleteSelectionKey = useAtomValue(keyDeleteSelectionAtom);
+	const handleTtmlError = useTtmlErrorHandler();
 
 	const buildRubySegments = useCallback(
 		(text: string, baseWord: LyricWordBase) => {
@@ -165,19 +171,24 @@ export const useTopMenuActions = () => {
 			});
 			openFile(file);
 		} catch (e) {
-			error("Failed to parse TTML file from clipboard", e);
+			topMenuLogger.error("Failed to parse TTML file from clipboard", e);
 		}
 	}, [openFile]);
 
 	const onSaveFile = useCallback(() => {
 		try {
-			const ttmlText = exportTTMLText(store.get(lyricLinesAtom));
-			const b = new Blob([ttmlText], { type: "text/plain" });
-			saveFile(b, saveFileName).catch(error);
+			const amllResult = ttmlLyricToAmllResult(store.get(lyricLinesAtom));
+			const result = amllToTTML(amllResult);
+			if (!result.success) {
+				handleTtmlError(result.error, `Error when generating TTML`);
+				return;
+			}
+			const b = new Blob([result.data], { type: "text/xml" });
+			saveFile(b, saveFileName).catch(topMenuLogger.error);
 		} catch (e) {
-			error("Failed to save TTML file", e);
+			topMenuLogger.error("Failed to save TTML file", e);
 		}
-	}, [saveFileName, store]);
+	}, [saveFileName, store, handleTtmlError]);
 
 	const onOpenHistoryRestore = useCallback(() => {
 		setHistoryRestoreDialog(true);
@@ -186,12 +197,17 @@ export const useTopMenuActions = () => {
 	const onSaveFileToClipboard = useCallback(async () => {
 		try {
 			const lyric = store.get(lyricLinesAtom);
-			const ttml = exportTTMLText(lyric);
-			await navigator.clipboard.writeText(ttml);
+			const amllResult = ttmlLyricToAmllResult(lyric);
+			const result = amllToTTML(amllResult);
+			if (!result.success) {
+				handleTtmlError(result.error, `Error when generating TTML`);
+				return;
+			}
+			await navigator.clipboard.writeText(result.data);
 		} catch (e) {
-			error("Failed to save TTML file into clipboard", e);
+			topMenuLogger.error("Failed to save TTML file into clipboard", e);
 		}
-	}, [store]);
+	}, [store, handleTtmlError]);
 
 	const onSubmitToAMLLDB = useCallback(() => {
 		store.set(submitToAMLLDBDialogAtom, true);
@@ -289,7 +305,7 @@ export const useTopMenuActions = () => {
 	const onDeleteSelection = useCallback(() => {
 		const selectedWordIds = store.get(selectedWordsAtom);
 		const selectedLineIds = store.get(selectedLinesAtom);
-		log("deleting selections", selectedWordIds, selectedLineIds);
+		topMenuLogger.info("deleting selections", selectedWordIds, selectedLineIds);
 		if (selectedWordIds.size === 0) {
 			editLyricLines((prev) => {
 				prev.lyricLines = prev.lyricLines.filter(
@@ -402,7 +418,7 @@ export const useTopMenuActions = () => {
 					});
 					applyRomanizationWarnings(line.words);
 				} catch (e) {
-					error("Failed to distribute romanization", e);
+					topMenuLogger.error("Failed to distribute romanization", e);
 				}
 			});
 		});
@@ -435,6 +451,10 @@ export const useTopMenuActions = () => {
 		setAdvancedSegmentationDialog(true);
 	}, [setAdvancedSegmentationDialog]);
 
+	const onOpenSyllableSmoothing = useCallback(() => {
+		setSyllableSmoothingDialog(true);
+	}, [setSyllableSmoothingDialog]);
+
 	return {
 		newFileKey,
 		openFileKey,
@@ -463,6 +483,7 @@ export const useTopMenuActions = () => {
 		onSelectWordsOfMatchedSelection,
 		onDeleteSelection,
 		onOpenTimeShift,
+		onOpenSyllableSmoothing,
 		onOpenMetadataEditor,
 		onOpenSettings,
 		onAutoSegment,

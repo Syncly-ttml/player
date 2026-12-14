@@ -31,7 +31,7 @@ import {
 } from "$/modules/project/autosave/autosave";
 import { confirmDialogAtom, historyRestoreDialogAtom } from "$/states/dialogs";
 import { newLyricLinesAtom, projectIdAtom } from "$/states/main";
-import { error as logError } from "$/utils/logging";
+import { projectLogger } from "../logger";
 
 export const HistoryRestoreDialog = () => {
 	const [isOpen, setIsOpen] = useAtom(historyRestoreDialogAtom);
@@ -54,7 +54,7 @@ export const HistoryRestoreDialog = () => {
 				setSelectedProjectId((prev) => prev || list[0].id);
 			}
 		} catch (e) {
-			logError("Failed to load project list", e);
+			projectLogger.error("Failed to load project list", e);
 			toast.error(t("historyRestoreDialog.loadError", "加载历史记录失败"));
 		}
 	}, [t]);
@@ -64,7 +64,7 @@ export const HistoryRestoreDialog = () => {
 			const list = await getProjectVersions(projectId);
 			setVersions(list);
 		} catch (e) {
-			logError("Failed to load versions:", e);
+			projectLogger.error("Failed to load versions:", e);
 		}
 	}, []);
 
@@ -237,13 +237,18 @@ export const HistoryRestoreDialog = () => {
 													transition: "background-color 0.2s",
 												}}
 											>
-												<Flex justify="between" align="start">
+												<Flex justify="between" align="start" gap="2">
 													<Flex
 														direction="column"
 														gap="1"
-														style={{ overflow: "hidden" }}
+														style={{ flex: 1, minWidth: 0 }}
 													>
-														<Text weight="bold" size="2" truncate>
+														<Text
+															weight="bold"
+															size="2"
+															wrap="wrap"
+															style={{ wordBreak: "break-all" }}
+														>
 															{getProjectDisplayName(project)}
 														</Text>
 														<Flex gap="2" align="center">
@@ -271,7 +276,12 @@ export const HistoryRestoreDialog = () => {
 					</Flex>
 
 					<Box
-						style={{ flexGrow: 1, display: "flex", flexDirection: "column" }}
+						style={{
+							flexGrow: 1,
+							display: "flex",
+							flexDirection: "column",
+							minWidth: 0,
+						}}
 					>
 						{currentProject ? (
 							<>
@@ -313,7 +323,16 @@ export const HistoryRestoreDialog = () => {
 												<ScrollArea type="auto" scrollbars="vertical">
 													<Flex gap="2" wrap="wrap" pb="1" pr="3">
 														{currentProject.latestState.metadata.map((meta) => (
-															<Badge key={meta.key} variant="soft" color="gray">
+															<Badge
+																key={meta.key}
+																variant="soft"
+																color="gray"
+																style={{
+																	maxWidth: "100%",
+																	whiteSpace: "normal",
+																	wordBreak: "break-all",
+																}}
+															>
 																{meta.key}: {meta.value[0]}
 															</Badge>
 														))}

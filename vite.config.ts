@@ -1,46 +1,21 @@
-// import MillionLint from "@million/lint";
 import { exec } from "node:child_process";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import react from "@vitejs/plugin-react";
-import jotaiDebugLabel from "jotai/babel/plugin-debug-label";
-import jotaiReactRefresh from "jotai/babel/plugin-react-refresh";
-import ConditionalCompile from "unplugin-preprocessor-directives/vite";
-import { defineConfig, type Plugin } from "vite";
+import babel from "@rolldown/plugin-babel";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import jotaiDebugLabel from "jotai-babel/plugin-debug-label";
+import jotaiReactRefresh from "jotai-babel/plugin-react-refresh";
+import { defineConfig, type PluginOption } from "vite";
 import i18nextLoader from "vite-plugin-i18next-loader";
 import { VitePWA } from "vite-plugin-pwa";
-// 由于这个插件会除去 Source Map 注释，所以考虑移除
-// https://github.com/Menci/vite-plugin-top-level-await/issues/34
-// import topLevelAwait from "vite-plugin-top-level-await";
-import wasm from "vite-plugin-wasm";
-import svgLoader from "vite-svg-loader";
 
-const AMLL_LOCAL_EXISTS = existsSync(
-	resolve(__dirname, "../applemusic-like-lyrics"),
-);
+const isProduction = process.env.NODE_ENV === "production";
 
-const ReactCompilerConfig = {
-	target: "19",
-};
-
-process.env.AMLL_LOCAL_EXISTS = AMLL_LOCAL_EXISTS ? "true" : "false";
-
-const plugins: Plugin[] = [
-	ConditionalCompile(),
-	// topLevelAwait(),
-	// MillionLint.vite(),
-	react({
-		babel: {
-			presets: ["jotai/babel/preset"],
-			plugins: [
-				["babel-plugin-react-compiler", ReactCompilerConfig],
-				jotaiDebugLabel,
-				jotaiReactRefresh,
-			],
-		},
+const plugins: PluginOption = [
+	react(),
+	babel({
+		presets: [reactCompilerPreset()],
+		plugins: isProduction ? [] : [jotaiDebugLabel, jotaiReactRefresh],
 	}),
-	svgLoader(),
-	wasm(),
 	i18nextLoader({
 		paths: ["./locales"],
 		namespaceResolution: "basename",
@@ -86,6 +61,7 @@ const plugins: Plugin[] = [
 			name: "Apple Music-like lyrics TTML Tool",
 			id: "amll-ttml-tool",
 			short_name: "AMLL TTML Tool",
+			display: "standalone",
 			description: "一个用于 Apple Music 的逐词歌词 TTML 编辑和时间轴工具",
 			theme_color: "#18a058",
 			icons: [
@@ -140,34 +116,59 @@ export default defineConfig({
 			"Cross-Origin-Opener-Policy": "same-origin",
 		},
 		strictPort: true,
+		watch: {
+			// Tauri 的 Rust 构建产物会被 cargo 锁定，Vite 监听它们会导致
+			// Windows 上抛出 EBUSY: resource busy or locked 而崩溃
+			ignored: ["**/src-tauri/**"],
+		},
 	},
 	envPrefix: ["VITE_", "TAURI_", "AMLL_", "SENTRY_"],
 	build: {
-		// Tauri uses Chromium on Windows and WebKit on macOS and Linux
-		target:
-			process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari15",
 		// produce sourcemaps
 		sourcemap: true,
+
+		rolldownOptions: {
+			// Suppress `Module "node:module" has been externalized for browser compatibility`
+			onLog(level, log, defaultHandler) {
+				if (log.message?.includes("node:module")) return;
+				defaultHandler(level, log);
+			},
+
+			output: {
+				codeSplitting: {
+					groups: [
+						{
+							name: "react-vendor",
+							test: /node_modules[\\/](react|react-dom)[\\/]/,
+							priority: 20,
+						},
+						{
+							name: "radix-vendor",
+							test: /node_modules[\\/]@radix/,
+							priority: 15,
+						},
+						{
+							name: "amll-vendor",
+							test: /node_modules[\\/]@applemusic-like-lyrics/,
+							priority: 10,
+						},
+						{
+							name: "vendor",
+							test(id) {
+								// 排除掉 hyphen 以便动态导入能够工作
+								return id.includes("node_modules") && !id.includes("hyphen");
+							},
+							priority: 10,
+						},
+					],
+				},
+			},
+		},
 	},
 	resolve: {
-		alias: Object.assign(
-			{
-				$: resolve(__dirname, "src"),
-			},
-			AMLL_LOCAL_EXISTS
-				? {
-						// for development, use the local copy of the AMLL library
-						"@applemusic-like-lyrics/core": resolve(
-							__dirname,
-							"../applemusic-like-lyrics/packages/core/src",
-						),
-						"@applemusic-like-lyrics/react": resolve(
-							__dirname,
-							"../applemusic-like-lyrics/packages/react/src",
-						),
-					}
-				: {},
-		) as Record<string, string>,
+		alias: {
+			$: resolve(__dirname, "src"),
+		},
 	},
 	worker: {
 		format: "es",

@@ -67,7 +67,10 @@
 			"translatedLyric": "Translation",
 			"romanLyric": "Romanization",
 			"layoutMode": "Layout",
-			"auxiliaryLineDisplay": "Auxiliary Line Display"
+			"auxiliaryLineDisplay": "Auxiliary Line Display",
+			"views": "Views",
+			"showOutline": "Outline",
+			"showBpmPanel": "BPM"
 		},
 		"previewMode": {
 			"lyrics": "Lyrics",
@@ -110,6 +113,17 @@
 				"line1": "Simple layout satisfies most basic needs",
 				"line2": "Switch to Advanced Mode if you need more efficient syncing"
 			},
+			"translationOutputMode": "Translation Output Style",
+			"translationOutputModeDesc": {
+				"line1": "AMLL style embeds line translations inline as x-translation,",
+				"line2": "x-bg has its own start and end times.",
+				"line3": "Apple Music style writes translations into iTunesMetadata in <head>,",
+				"line4": "but x-bg does not have line time."
+			},
+			"translationOutputModeOptions": {
+				"amll": "AMLL Style",
+				"appleMusic": "Apple Music Style"
+			},
 			"defaultTtmlAuthorGithub": "Default TTML author's GitHub ID",
 			"defaultTtmlAuthorGithubDesc": "Automatically filled in if ttmlAuthorGithub is empty.",
 			"defaultTtmlAuthorGithubLogin": "Default TTML author username",
@@ -149,7 +163,16 @@
 			"customBackgroundBrightness": "Brightness",
 			"customBackground": "Custom Background",
 			"customBackgroundEnabled": "Background set",
-			"customBackgroundManage": "Settings"
+			"customBackgroundManage": "Settings",
+			"stretchAlgorithm": "Audio Time-Stretching Algorithm",
+			"stretchAlgorithmDesc": {
+				"spectral": "Spectral (Phase Vocoder): Higher fidelity, but may slightly increase resource usage",
+				"wsola": "WSOLA (Waveform Similarity Overlap-Add): Legacy time-stretching algorithm. Lower audio quality, but lower resource usage"
+			},
+			"stretchAlgorithmOptions": {
+				"spectral": "Spectral",
+				"wsola": "WSOLA"
+			}
 		},
 		"about": {
 			"update": "Update",
@@ -161,6 +184,7 @@
 		},
 		"group": {
 			"display": "Display",
+			"translationOutput": "Export",
 			"metadata": "Metadata",
 			"timing": "Timing",
 			"playback": "Playback",
@@ -238,7 +262,8 @@
 				"toYRC": "Export to YRC",
 				"toLrcfySylb": "Export to Lyricify Syllable",
 				"toASS": "Export to ASS subtitles"
-			}
+			},
+			"syllableSmoothing": "Smooth Timeline..."
 		}
 	},
 	"header": {
@@ -259,7 +284,9 @@
 		"replaceWord": "Replace word…",
 		"combineWords": "Combine words",
 		"moveFollowingWordToNewLine": "Move followings to new line",
-		"moveWordToNewLine": "Move {count, plural, one {word} other {words}} to new line"
+		"moveWordToNewLine": "Move {count, plural, one {word} other {words}} to new line",
+		"pasteTTML": "Paste TTML",
+		"newLine": "New line"
 	},
 	"settingsDialog": {
 		"title": "Preferences",
@@ -313,19 +340,52 @@
 			}
 		},
 		"tab": {
-			"spectrogram": "Spectrogram"
+			"spectrogram": "Spectrogram",
+			"keybindings": "Keyboard Shortcuts",
+			"about": "About",
+			"general": "General",
+			"appearance": "Appearance"
 		}
 	},
 	"error": {
 		"unsupportedFileFormat": "Unsupported file format: {ext}",
-		"openFileFailed": "Failed to open file"
+		"openFileFailed": "Failed to open file",
+		"ttml": {
+			"copied": "Copied to clipboard",
+			"kind": {
+				"AttrError": "XML Attribute Error",
+				"EntityError": "Unknown XML Entity",
+				"InvalidTimestamp": "Invalid Timestamp Format",
+				"MissingAttribute": "Missing Required Attribute",
+				"UnexpectedEof": "Unexpected End of File",
+				"XmlError": "XML Syntax Error",
+				"ParseError": "General Parse Error"
+			},
+			"title": "Failed to Process TTML",
+			"subtitle": "An error occurred while processing the TTML file.",
+			"close": "Close",
+			"copyError": "Copy Error Log",
+			"suggestion": {
+				"AttrError": "Please check that the XML attributes are correctly formatted.",
+				"EntityError": "Check that the XML predefined entity references used are valid.",
+				"InvalidTimestamp": "The allowed timestamp format is 'hh:mm:ss.sss'; leading zeros may be omitted. For example, '1:03:36.120'.",
+				"MissingAttribute": "Please check the log above and add the required attributes.",
+				"UnexpectedEof": "Please ensure that all open tags (such as </tt> or </body>) are properly closed.",
+				"XmlError": "Please check the file for XML syntax errors.",
+				"ParseError": "Please refer to the log above and check that the file format is correct."
+			},
+			"copyFailed": "Failed to copy"
+		},
+		"pasteClipboardFailed": "Failed to read clipboard"
 	},
 	"audioPanel": {
 		"volume": "Volume",
 		"playbackRate": "Playback rate",
 		"clickToLoadMusic": "Click the icon button to load music",
 		"playPause": "Play / pause music",
-		"expandSpectrogram": "Expand / collapse spectrogram"
+		"expandSpectrogram": "Expand / collapse spectrogram",
+		"bpm": "BPM",
+		"bpmError": "Error"
 	},
 	"audio": {
 		"error": {
@@ -387,7 +447,9 @@
 		"time": "Time",
 		"restore": "Restore",
 		"remove": "Remove",
-		"clickToSet": "Click to set "
+		"clickToSet": "Click to set ",
+		"copyTo": "Copy to",
+		"moveTo": "Move to"
 	},
 	"lyricEditor": {
 		"locate": "locate"
@@ -419,17 +481,7 @@
 		"amount": "Offset (ms)",
 		"direction": "Direction",
 		"advance": "Advance (-)",
-		"delay": "Delay (+)",
-		"scopeLabel": "Scope",
-		"scope": {
-			"all": "All lyric lines",
-			"selected": "Selected lyric lines",
-			"selectedFollowing": "Selected and followings",
-			"custom": "Custom Range"
-		},
-		"fromLine": "From line",
-		"toLine": "to line",
-		"line": ""
+		"delay": "Delay (+)"
 	},
 	"distributeRomanDialog": {
 		"title": "Distribute Line Romanization to Words",
@@ -617,18 +669,55 @@
 		"appName": "Apple Music-like Lyrics TTML Tool",
 		"description": "A Word-by-Word TTML Editing and Timeline Tool for Apple Music-like Lyrics",
 		"buildDate": "Build Date: {date}",
-		"gitCommit": "Git Commit: {commit}"
+		"gitCommit": "Git Commit: {commit}",
+		"unknown": "unknown"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Cannot select this end time",
 		"decoding": "Decoding audio, please wait...",
 		"noAudioLoaded": "Please load an audio file to render the spectrogram",
 		"loadAudio": "Load an audio file",
-		"showUnselectedLines": "Show unselected lines"
+		"showUnselectedLines": "Show unselected lines",
+		"showBeatLines": "Show beats on spectrogram",
+		"clickToCalibrateBeatN": "Click to calibrate beat {n}"
 	},
 	"pwa": {
 		"offlineReady": "Site successfully cached for offline use",
 		"updateRefresh": "Site updated, refresh to use the latest version!",
 		"refresh": "Refresh"
+	},
+	"sidebar": {
+		"outline": {
+			"emptyLine": "Empty",
+			"title": "Outline"
+		},
+		"bpm": {
+			"title": "BPM",
+			"analyzing": "Analyzing",
+			"halve": "Halve BPM",
+			"double": "Double BPM",
+			"reset": "Reset BPM",
+			"followPlaybackRate": "Follow audio playback speed",
+			"manualCalibration": "Manual tap calibration",
+			"tapInstructionPrefix": "Press ",
+			"tapInstructionSuffix": " or click here to the beat",
+			"showBeatLines": "Show beats on spectrogram",
+			"slidingWindowTip": "Only the last 10 calibration points are used to calculate BPM",
+			"spectrogramCalibration": "Calibrate with Spectrogram",
+			"clickOnSpectrogramToCalibrate": "Click on spectrogram to calibrate"
+		}
+	},
+	"syllableSmoothingDialog": {
+		"title": "Smooth Timeline",
+		"thresholdWarning": "Setting a threshold that is too high may overstretch syllables and affect timestamp accuracy.",
+		"thresholdLabel": "Smoothing Threshold",
+		"thresholdLow": "Low (5%)",
+		"thresholdMedium": "Medium (15%)",
+		"thresholdHigh": "High (30%)",
+		"thresholdCustom": "Custom",
+		"customThresholdInput": "Threshold",
+		"mergeSyllables": "Merge Syllables",
+		"mergeSyllablesHint": "Produces Apple Music-like lyrics where CJK characters are merged together, but not suitable for regular use.",
+		"description": "Smooth the timeline for CJK syllables.\nDoes not smooth syllables from other languages."
 	}
 }

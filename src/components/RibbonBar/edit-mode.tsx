@@ -47,6 +47,7 @@ import {
 	selectedWordsAtom,
 	showEndTimeAsDurationAtom,
 } from "$/states/main.ts";
+import { openSidebarTabsAtom, toggleTabAtom } from "$/states/sidebar.ts";
 import { type LyricLine, type LyricWord, newLyricLine } from "$/types/ttml";
 import { msToTimestamp, parseTimespan } from "$/utils/timestamp.ts";
 import { RibbonFrame, RibbonSection } from "./common";
@@ -712,6 +713,13 @@ const AuxiliaryDisplayField: FC = () => {
 
 export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 	(_props, ref) => {
+		const openTabs = useAtomValue(openSidebarTabsAtom);
+		const toggleTab = useSetAtom(toggleTabAtom);
+		const isOutlineOpen = openTabs.includes("outline");
+		const isBpmOpen = openTabs.includes("bpm");
+		const idOutline = useId();
+		const idBpm = useId();
+
 		const editLyricLines = useSetImmerAtom(lyricLinesAtom);
 		const { t } = useTranslation();
 
@@ -860,6 +868,54 @@ export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 					label={t("ribbonBar.editMode.auxiliaryLineDisplay", "辅助行显示")}
 				>
 					<AuxiliaryDisplayField />
+				</RibbonSection>
+				<RibbonSection label={t("ribbonBar.editMode.views", "视图")}>
+					<Flex
+						direction="column"
+						gap="1"
+						flexGrow="1"
+						align="start"
+						justify="center"
+					>
+						<Flex gap="3" align="center">
+							<Text size="1" asChild>
+								<label
+									htmlFor={idOutline}
+									style={{
+										userSelect: "none",
+									}}
+								>
+									{t("ribbonBar.editMode.showOutline", "大纲")}
+								</label>
+							</Text>
+							<Checkbox
+								id={idOutline}
+								checked={isOutlineOpen}
+								onCheckedChange={(checked) => {
+									toggleTab({ tabId: "outline", open: Boolean(checked) });
+								}}
+							/>
+						</Flex>
+						<Flex gap="3" align="center">
+							<Text size="1" asChild>
+								<label
+									htmlFor={idBpm}
+									style={{
+										userSelect: "none",
+									}}
+								>
+									{t("ribbonBar.editMode.showBpmPanel", "BPM")}
+								</label>
+							</Text>
+							<Checkbox
+								id={idBpm}
+								checked={isBpmOpen}
+								onCheckedChange={(checked) => {
+									toggleTab({ tabId: "bpm", open: Boolean(checked) });
+								}}
+							/>
+						</Flex>
+					</Flex>
 				</RibbonSection>
 			</RibbonFrame>
 		);

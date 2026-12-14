@@ -67,7 +67,10 @@
 			"translatedLyric": "翻译歌词",
 			"romanLyric": "音译歌词",
 			"layoutMode": "布局模式",
-			"auxiliaryLineDisplay": "辅助行显示"
+			"auxiliaryLineDisplay": "辅助行显示",
+			"views": "视图",
+			"showOutline": "大纲",
+			"showBpmPanel": "BPM"
 		},
 		"previewMode": {
 			"lyrics": "歌词",
@@ -110,6 +113,17 @@
 				"line1": "简单布局能够满足大部分使用者的基本需求",
 				"line2": "如果你需要更加高效的打轴的话，可以考虑切换到高级模式"
 			},
+			"translationOutputMode": "翻译输出方式",
+			"translationOutputModeDesc": {
+				"line1": "AMLL 样式将逐行翻译以 x-translation 内嵌在歌词行中",
+				"line2": "x-bg 有行起始时间与结束时间。",
+				"line3": "Apple Music 样式将翻译写入 <head> 的 iTunesMetadata 中，",
+				"line4": "但无 x-bg 行时间。"
+			},
+			"translationOutputModeOptions": {
+				"amll": "AMLL 样式",
+				"appleMusic": "Apple Music 样式"
+			},
 			"defaultTtmlAuthorGithub": "默认 TTML 作者 GitHub ID",
 			"defaultTtmlAuthorGithubDesc": "当 ttmlAuthorGithub 为空时自动填入",
 			"defaultTtmlAuthorGithubLogin": "默认 TTML 作者用户名",
@@ -149,7 +163,16 @@
 			"customBackgroundBrightness": "亮度",
 			"customBackground": "自定义背景",
 			"customBackgroundEnabled": "已设置背景",
-			"customBackgroundManage": "设置"
+			"customBackgroundManage": "设置",
+			"stretchAlgorithm": "音频变速算法",
+			"stretchAlgorithmDesc": {
+				"spectral": "Spectral（频域相位声码器）：保真度更高，但可能略微增加资源占用",
+				"wsola": "WSOLA（时域波形相似叠加）：旧的变速算法。音质较差，但占用低"
+			},
+			"stretchAlgorithmOptions": {
+				"spectral": "Spectral",
+				"wsola": "WSOLA"
+			}
 		},
 		"about": {
 			"update": "软件更新",
@@ -161,6 +184,7 @@
 		},
 		"group": {
 			"display": "显示",
+			"translationOutput": "导出",
 			"metadata": "元数据",
 			"timing": "打轴",
 			"playback": "播放",
@@ -238,7 +262,8 @@
 				"toYRC": "导出到 YRC",
 				"toLrcfySylb": "导出到 Lyricify Syllable",
 				"toASS": "导出到 ASS 字幕"
-			}
+			},
+			"syllableSmoothing": "平滑时间轴..."
 		}
 	},
 	"header": {
@@ -259,7 +284,9 @@
 		"replaceWord": "替换单词…",
 		"combineWords": "合并单词",
 		"moveFollowingWordToNewLine": "此后单词拆至新行",
-		"moveWordToNewLine": "选中单词拆至新行"
+		"moveWordToNewLine": "选中单词拆至新行",
+		"pasteTTML": "粘贴 TTML",
+		"newLine": "新建行"
 	},
 	"settingsDialog": {
 		"title": "首选项",
@@ -313,19 +340,52 @@
 			}
 		},
 		"tab": {
-			"spectrogram": "频谱图"
+			"spectrogram": "频谱图",
+			"keybindings": "按键绑定",
+			"about": "关于",
+			"general": "常规",
+			"appearance": "个性化"
 		}
 	},
 	"error": {
 		"unsupportedFileFormat": "不支持的文件格式: {ext}",
-		"openFileFailed": "打开文件失败"
+		"openFileFailed": "打开文件失败",
+		"ttml": {
+			"copied": "错误日志已复制到剪贴板",
+			"kind": {
+				"AttrError": "XML 属性解析错误",
+				"EntityError": "未知的 XML 实体",
+				"InvalidTimestamp": "时间戳格式无效",
+				"MissingAttribute": "缺失必需的属性",
+				"UnexpectedEof": "文件提前意外结束",
+				"XmlError": "XML 结构损坏或存在语法错误",
+				"ParseError": "常规解析错误"
+			},
+			"title": "TTML 处理失败",
+			"subtitle": "处理 TTML 文件时发生了一个错误",
+			"close": "关闭",
+			"copyError": "复制日志",
+			"suggestion": {
+				"AttrError": "请检查 XML 属性的格式是否正确。",
+				"EntityError": "检查使用的 XML 预定义实体引用是否有效",
+				"InvalidTimestamp": "允许的时间戳格式为 'hh:mm:ss.sss'，前导零可以省略。例如 '1:03:36.120'。",
+				"MissingAttribute": "请检查上方的提示并补充需要的属性。",
+				"UnexpectedEof": "请确保所有打开的标签（如 </tt>、</body>）都已正确闭合。",
+				"XmlError": "请检查文件是否存在 XML 语法错误。",
+				"ParseError": "请参考上方提示请检查文件格式是否正确。"
+			},
+			"copyFailed": "复制失败"
+		},
+		"pasteClipboardFailed": "读取剪贴板失败"
 	},
 	"audioPanel": {
 		"volume": "音量",
 		"playbackRate": "播放速度",
 		"clickToLoadMusic": "点击图标按钮以加载音乐",
 		"playPause": "播放 / 暂停音乐",
-		"expandSpectrogram": "展开 / 收起频谱图"
+		"expandSpectrogram": "展开 / 收起频谱图",
+		"bpm": "BPM",
+		"bpmError": "错误"
 	},
 	"audio": {
 		"error": {
@@ -387,7 +447,9 @@
 		"time": "时间",
 		"restore": "恢复",
 		"remove": "移除",
-		"clickToSet": "点击设置"
+		"clickToSet": "点击设置",
+		"copyTo": "复制到",
+		"moveTo": "移动到"
 	},
 	"lyricEditor": {
 		"locate": "定位"
@@ -419,17 +481,7 @@
 		"amount": "偏移量 (毫秒)",
 		"direction": "方向",
 		"advance": "提前 (-)",
-		"delay": "延后 (+)",
-		"scopeLabel": "应用于",
-		"scope": {
-			"all": "所有行",
-			"selected": "所选行",
-			"selectedFollowing": "所选行及其后续",
-			"custom": "自定义范围"
-		},
-		"fromLine": "从",
-		"toLine": "行 到",
-		"line": "行"
+		"delay": "延后 (+)"
 	},
 	"distributeRomanDialog": {
 		"title": "应用逐行音译到逐字",
@@ -617,18 +669,55 @@
 		"appName": "Apple Music-like lyrics TTML Tools",
 		"description": "一个用于 Apple Music-like lyrics 生态的逐词歌词 TTML 编辑和时间轴工具",
 		"buildDate": "构建日期：{date}",
-		"gitCommit": "Git 提交：{commit}"
+		"gitCommit": "Git 提交：{commit}",
+		"unknown": "unknown"
 	},
 	"spectrogram": {
 		"invalidEndTime": "不能选择此结束时间",
 		"decoding": "正在解码音频，请稍候...",
 		"noAudioLoaded": "请先加载一个音频文件来渲染频谱图哦",
 		"loadAudio": "加载音频文件",
-		"showUnselectedLines": "显示未选中行"
+		"showUnselectedLines": "显示未选中行",
+		"showBeatLines": "在频谱图上显示拍子",
+		"clickToCalibrateBeatN": "点击校准第 {n} 拍"
 	},
 	"pwa": {
 		"offlineReady": "网站已成功离线缓存，后续可离线访问本网页",
 		"updateRefresh": "网站已更新，刷新网页以使用最新版本！",
 		"refresh": "刷新"
+	},
+	"sidebar": {
+		"outline": {
+			"emptyLine": "空",
+			"title": "大纲"
+		},
+		"bpm": {
+			"title": "BPM",
+			"analyzing": "正在分析",
+			"halve": "减半 BPM",
+			"double": "加倍 BPM",
+			"reset": "重置 BPM",
+			"followPlaybackRate": "跟随音频播放倍速",
+			"manualCalibration": "手动打拍校准",
+			"tapInstructionPrefix": "根据节拍按下 ",
+			"tapInstructionSuffix": " 键或点击此处",
+			"showBeatLines": "在频谱图上显示拍子",
+			"slidingWindowTip": "只会使用最近 10 次校准数据计算 BPM",
+			"spectrogramCalibration": "使用频谱图校准",
+			"clickOnSpectrogramToCalibrate": "在频谱图上点击以校准"
+		}
+	},
+	"syllableSmoothingDialog": {
+		"title": "平滑时间轴",
+		"thresholdWarning": "过高的阈值可能会导致过度拉伸音节，影响时间戳的准确性",
+		"thresholdLabel": "平滑阈值",
+		"thresholdLow": "低 (5%)",
+		"thresholdMedium": "中 (15%)",
+		"thresholdHigh": "高 (30%)",
+		"thresholdCustom": "自定义",
+		"customThresholdInput": "阈值",
+		"mergeSyllables": "合并音节",
+		"mergeSyllablesHint": "可以获得类似 Apple Music 的、把 CJK 合并到一起的歌词，但不适合日常使用",
+		"description": "对 CJK 音节的时间轴进行平滑处理\n不会平滑其他语言的音节"
 	}
 }

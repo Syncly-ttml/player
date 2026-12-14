@@ -2,39 +2,39 @@ import {
 	audioEngineStateAtom,
 	audioErrorAtom,
 	audioPlayingAtom,
-	auditionTimeAtom,
 	currentDurationAtom,
-	currentTimeAtom,
+	isAuditioningAtom,
 	loadedAudioAtom,
+	stretchAlgorithmAtom,
 } from "$/modules/audio/states/index.ts";
+import {
+	type AudioTrackMetadata,
+	parseAudioTrackMetadata,
+} from "$/modules/audio/utils/index.ts";
 import { FFmpegAudioEngine } from "$/modules/ffmpeg/index.ts";
+import type { StretchAlgorithm } from "$/modules/ffmpeg/types.ts";
 import workerUrl from "$/modules/ffmpeg/worker/decoder.worker.ts?worker&url";
-import ffmpegWasmUrl from "$/modules/ffmpeg/worker/wasm/ffmpeg_wasm.wasm?url";
+import ffmpegWasmUrl from "$/modules/ffmpeg/worker/wasm/ffmpeg/ffmpeg_wasm.wasm?url";
 import workletUrl from "$/modules/ffmpeg/worklet/audio.worklet.ts?worker&url";
 import soundtouchWasmUrl from "$/modules/ffmpeg/worklet/wasm/soundtouch_bg.wasm?url";
 import { globalStore } from "$/states/store.ts";
 import type { TTMLMetadata } from "$/types/ttml";
+import { createLogger } from "$/utils/logger";
 
-let auditionRafId: number | null = null;
+export const audioEngineLogger = createLogger("AudioEngine");
+
+export type { AudioTrackMetadata };
 
 class AudioEngineWrapper extends EventTarget {
-	public engine: FFmpegAudioEngine;
-	private timeUpdateRafId: number | null = null;
-	private timeUpdateListeners = new Set<(time: number) => void>();
-
-	/** Subscribe to playback-time updates without triggering React state updates. */
-	onTimeUpdate(callback: (time: number) => void) {
-		this.timeUpdateListeners.add(callback);
-	}
-
-	offTimeUpdate(callback: (time: number) => void) {
-		this.timeUpdateListeners.delete(callback);
-	}
-
-	private emitTimeUpdate() {
-		const currentTime = this.engine.currentTime;
-		this.timeUpdateListeners.forEach((callback) => callback(currentTime));
-	}
+	private engine: FFmpegAudioEngine;
+	private _audioTrackMetadata: AudioTrackMetadata = {
+		titles: [],
+		artists: [],
+		albums: [],
+		composers: [],
+		isrcs: [],
+		fileName: "",
+	};
 
 	//#region Audio context basics
 	private _ctx: AudioContext | null = null;
@@ -56,12 +56,61 @@ class AudioEngineWrapper extends EventTarget {
 	}
 	//#endregion
 
+	//#region Progress Emitter
+	private timeUpdateListeners = new Set<(time: number) => void>();
+	private tickRafId: number | null = null;
+
+	onTimeUpdate(callback: (time: number) => void) {
+		this.timeUpdateListeners.add(callback);
+	}
+
+	offTimeUpdate(callback: (time: number) => void) {
+		this.timeUpdateListeners.delete(callback);
+	}
+
+	private emitTimeUpdate() {
+		const currentTime = this.engine.currentTime;
+		this.timeUpdateListeners.forEach((fn) => {
+			fn(currentTime);
+		});
+	}
+
+	private tick = () => {
+		if (!this.musicPlaying) return;
+
+		this.emitTimeUpdate();
+
+		this.tickRafId = requestAnimationFrame(this.tick);
+	};
+
+	private startTick() {
+		if (this.tickRafId === null) {
+			this.tickRafId = requestAnimationFrame(this.tick);
+		}
+	}
+
+	private stopTick() {
+		if (this.tickRafId !== null) {
+			cancelAnimationFrame(this.tickRafId);
+			this.tickRafId = null;
+		}
+	}
+
+	private clearAuditionState() {
+		if (this.engine.pauseAt !== null || globalStore.get(isAuditioningAtom)) {
+			this.engine.pauseAt = null;
+			globalStore.set(isAuditioningAtom, false);
+		}
+	}
+	//#endregion
+
 	constructor() {
 		super();
 
 		this.engine = new FFmpegAudioEngine({
 			audioContext: this.ctx,
 			gainNode: this.gain,
+			defaultAlgorithm: globalStore.get(stretchAlgorithmAtom) ?? "spectral",
 			assets: {
 				workerUrl,
 				workletUrl,
@@ -70,65 +119,50 @@ class AudioEngineWrapper extends EventTarget {
 			},
 		});
 
+		globalStore.sub(stretchAlgorithmAtom, () => {
+			this.engine.algorithm = globalStore.get(stretchAlgorithmAtom);
+		});
+
 		this.setupEngineListeners();
 	}
-
-	private startTimeUpdateLoop = () => {
-		this.stopTimeUpdateLoop();
-
-		const loop = () => {
-			globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
-			this.emitTimeUpdate();
-			this.timeUpdateRafId = requestAnimationFrame(loop);
-		};
-		this.timeUpdateRafId = requestAnimationFrame(loop);
-	};
-
-	private stopTimeUpdateLoop = () => {
-		if (this.timeUpdateRafId !== null) {
-			cancelAnimationFrame(this.timeUpdateRafId);
-			this.timeUpdateRafId = null;
-		}
-
-		globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
-		this.emitTimeUpdate();
-	};
 
 	private setupEngineListeners() {
 		this.engine.addEventListener("play", () => {
 			globalStore.set(audioPlayingAtom, true);
 			globalStore.set(audioEngineStateAtom, this.engine.state);
-			this.startTimeUpdateLoop();
+			this.startTick();
 		});
 
 		this.engine.addEventListener("pause", () => {
 			globalStore.set(audioPlayingAtom, false);
 			globalStore.set(audioEngineStateAtom, this.engine.state);
-			this.stopTimeUpdateLoop();
-		});
-
-		this.engine.addEventListener("timeupdate", () => {
-			if (!this.musicPlaying) {
-				globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
-				this.emitTimeUpdate();
-			}
+			this.stopTick();
+			this.emitTimeUpdate();
+			this.clearAuditionState();
 		});
 
 		this.engine.addEventListener("loadedmetadata", () => {
+			this.updateAudioTrackMetadata();
 			globalStore.set(currentDurationAtom, (this.engine.duration * 1000) | 0);
 			globalStore.set(audioEngineStateAtom, this.engine.state);
 		});
 
+		this.engine.addEventListener("timeupdate", () => {
+			this.dispatchEvent(new Event("timeupdate"));
+		});
+
 		this.engine.addEventListener("ended", () => {
 			globalStore.set(audioPlayingAtom, false);
-			this.stopTimeUpdateLoop();
+			this.stopTick();
+			this.emitTimeUpdate();
+			this.clearAuditionState();
 		});
 
 		this.engine.addEventListener("error", (e) => {
 			globalStore.set(audioEngineStateAtom, this.engine.state);
 			globalStore.set(audioErrorAtom, e.detail.message);
-			console.error("[AudioEngine] Error:", e.detail.message);
-			this.stopTimeUpdateLoop();
+			audioEngineLogger.error(e.detail.message);
+			this.stopTick();
 		});
 	}
 
@@ -139,6 +173,14 @@ class AudioEngineWrapper extends EventTarget {
 			this.engine.state === "playing" ||
 			this.engine.state === "paused"
 		);
+	}
+
+	get audioTrackMetadata(): AudioTrackMetadata {
+		return this._audioTrackMetadata;
+	}
+
+	get cover() {
+		return this.engine.cover;
 	}
 
 	get musicPlaying() {
@@ -168,6 +210,13 @@ class AudioEngineWrapper extends EventTarget {
 		this.dispatchEvent(new Event("volume-change"));
 	}
 
+	get algorithm(): StretchAlgorithm {
+		return this.engine.algorithm;
+	}
+	set algorithm(v: StretchAlgorithm) {
+		this.engine.algorithm = v;
+	}
+
 	get ctxCurrentTime() {
 		return this.ctx.currentTime;
 	}
@@ -191,14 +240,20 @@ class AudioEngineWrapper extends EventTarget {
 	}
 
 	seekMusic(offset: number) {
-		this.engine.currentTime = this.clampMusicTime(offset);
+		this.clearAuditionState();
+		const targetTime = this.clampMusicTime(offset);
+
 		if (!this.musicPlaying) {
-			globalStore.set(currentTimeAtom, (this.engine.currentTime * 1000) | 0);
-			this.emitTimeUpdate();
+			this.timeUpdateListeners.forEach((fn) => {
+				fn(targetTime);
+			});
 		}
+
+		this.engine.currentTime = targetTime;
 	}
 
 	async resumeMusic() {
+		this.clearAuditionState();
 		await this.engine.play();
 	}
 
@@ -215,44 +270,18 @@ class AudioEngineWrapper extends EventTarget {
 	 */
 	auditionRange(startTimeInSeconds: number, endTimeInSeconds: number) {
 		if (!this.musicLoaded) {
-			console.warn("音频未加载, 无法预览音频");
+			audioEngineLogger.warn("音频未加载, 无法预览音频");
 			return;
 		}
-
-		if (auditionRafId) {
-			cancelAnimationFrame(auditionRafId);
-			auditionRafId = null;
-		}
-		globalStore.set(auditionTimeAtom, null);
 
 		const durationInSeconds = endTimeInSeconds - startTimeInSeconds;
 		if (durationInSeconds <= 0) return;
 
+		this.engine.pauseAt = endTimeInSeconds;
+		globalStore.set(isAuditioningAtom, true);
+
 		this.engine.currentTime = startTimeInSeconds;
 		this.engine.play();
-
-		const checkLoop = () => {
-			if (!this.musicPlaying) {
-				globalStore.set(auditionTimeAtom, null);
-				auditionRafId = null;
-				return;
-			}
-
-			const currentAuditionTime = this.engine.currentTime;
-			if (currentAuditionTime >= endTimeInSeconds) {
-				this.engine.pause();
-				this.engine.currentTime = endTimeInSeconds;
-				globalStore.set(currentTimeAtom, (endTimeInSeconds * 1000) | 0);
-				this.emitTimeUpdate();
-				globalStore.set(auditionTimeAtom, null);
-				auditionRafId = null;
-			} else {
-				globalStore.set(auditionTimeAtom, currentAuditionTime);
-				auditionRafId = requestAnimationFrame(checkLoop);
-			}
-		};
-
-		auditionRafId = requestAnimationFrame(checkLoop);
 	}
 	//#endregion
 
@@ -261,43 +290,45 @@ class AudioEngineWrapper extends EventTarget {
 		if (this.musicLoaded) {
 			this.pauseMusic();
 		}
+		this.clearAuditionState();
 		globalStore.set(audioEngineStateAtom, "loading");
 
 		globalStore.set(loadedAudioAtom, src);
 		await this.engine.loadFile(src);
+		this.updateAudioTrackMetadata(src);
 
-		return this.mapFFmpegMetadataToTTML(this.engine.metadata);
+		return this.mapAudioMetadataToTTML();
 	}
 
-	private mapFFmpegMetadataToTTML(raw: Record<string, string>): TTMLMetadata[] {
-		const mappingRules: Record<string, string> = {
-			title: "musicName",
-			artist: "artists",
-			album: "album",
-			composer: "songwriter",
-			isrc: "isrc",
-		};
+	private mapAudioMetadataToTTML(): TTMLMetadata[] {
+		const mapping: { key: keyof AudioTrackMetadata; targetKey: string }[] = [
+			{ key: "titles", targetKey: "musicName" },
+			{ key: "artists", targetKey: "artists" },
+			{ key: "albums", targetKey: "album" },
+			{ key: "composers", targetKey: "songwriter" },
+			{ key: "isrcs", targetKey: "isrc" },
+		];
 
 		const result: TTMLMetadata[] = [];
-		for (const [rawKey, rawValue] of Object.entries(raw)) {
-			const targetKey = mappingRules[rawKey.toLowerCase()];
-			if (targetKey && rawValue.trim() !== "") {
-				const values = rawValue
-					.split(/[\n,;/，；、|\\]/)
-					.map((s) => s.trim())
-					.filter(Boolean);
-
-				if (values.length > 0) {
-					result.push({
-						key: targetKey,
-						value: Array.from(new Set(values)),
-					});
-				}
+		for (const { key, targetKey } of mapping) {
+			const values = this._audioTrackMetadata[key];
+			if (Array.isArray(values) && values.length > 0) {
+				result.push({
+					key: targetKey,
+					value: [...values],
+				});
 			}
 		}
 		return result;
 	}
 	//#endregion
+
+	private updateAudioTrackMetadata(file?: File) {
+		this._audioTrackMetadata = parseAudioTrackMetadata(
+			this.engine.metadata || {},
+			file,
+		);
+	}
 }
 
 export const audioEngine = new AudioEngineWrapper();

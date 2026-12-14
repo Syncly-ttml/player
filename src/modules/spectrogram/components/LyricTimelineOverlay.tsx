@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { FC } from "react";
-import { useContext, useEffect, useRef } from "react";
-import { currentTimeAtom } from "$/modules/audio/states/index.ts";
+import { useContext, useEffect, useMemo, useRef } from "react";
+import { audioEngine } from "$/modules/audio/audio-engine.ts";
 import {
 	type ProcessedLyricLine,
 	processedLyricLinesAtom,
@@ -36,7 +36,6 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 	const processedLines = useAtomValue(processedLyricLinesAtom);
 	const [timelineDrag, setTimelineDrag] = useAtom(timelineDragAtom);
 	const setPreviewLine = useSetAtom(previewLineAtom);
-	const currentTime = useAtomValue(currentTimeAtom);
 	const snapTargetsMs = useRef<number[]>([]);
 	const { scrollContainerRef, zoom, scrollLeft } =
 		useContext(SpectrogramContext);
@@ -49,6 +48,8 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 			return;
 		}
 
+		let lockedGapDirection: "left" | "right" | null = null;
+
 		const handleGlobalMouseMove = (event: MouseEvent) => {
 			event.preventDefault();
 
@@ -60,6 +61,12 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 					if (!lineBeingDragged) return;
 
 					const deltaX = event.clientX - startX;
+
+					if (isGapCreation && !lockedGapDirection) {
+						if (deltaX > 2) lockedGapDirection = "right";
+						else if (deltaX < -2) lockedGapDirection = "left";
+					}
+
 					const deltaTimeMs = Math.round((deltaX / zoom) * 1000);
 					let newTime =
 						(segmentIndex === -1
@@ -88,6 +95,7 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 						newTime,
 						isGapCreation,
 						zoom,
+						lockedGapDirection,
 					);
 					setPreviewLine(preview);
 					break;
@@ -148,7 +156,8 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 
 		if (needsBoundarySnapping) {
 			const lineId = (timelineDrag as TimelineDragOperation).lineId;
-			const targets: number[] = [currentTime];
+			const currentEngineTimeMs = audioEngine.musicCurrentTime * 1000;
+			const targets: number[] = [currentEngineTimeMs];
 			const otherLineBoundaries = processedLines
 				.filter((line) => line.id !== lineId)
 				.flatMap((line) => [line.startTime, line.endTime]);
@@ -175,8 +184,22 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 		scrollLeft,
 		scrollContainerRef,
 		processedLines,
-		currentTime,
 	]);
+
+	const sharedBoundaryTimes = useMemo(() => {
+		const endTimes = new Set<number>();
+		const shared = new Set<number>();
+
+		for (const line of processedLines) {
+			if (line.endTime != null) endTimes.add(line.endTime);
+		}
+		for (const line of processedLines) {
+			if (line.startTime != null && endTimes.has(line.startTime)) {
+				shared.add(line.startTime);
+			}
+		}
+		return shared;
+	}, [processedLines]);
 
 	const bufferPx = 500;
 	const viewStartMs = ((scrollLeft - bufferPx) / zoom) * 1000;
@@ -226,7 +249,11 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 	return (
 		<div className={styles.overlay}>
 			{linesToRender.map((line) => (
-				<LyricLineSegment key={line.id} line={line} allLines={processedLines} />
+				<LyricLineSegment
+					key={line.id}
+					line={line}
+					sharedBoundaryTimes={sharedBoundaryTimes}
+				/>
 			))}
 		</div>
 	);

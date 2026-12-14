@@ -35,13 +35,12 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { currentTimeAtom } from "$/modules/audio/states/index.ts";
+import { LyricLineMenu } from "$/components/Menus/lyric-line-menu.tsx";
+import { audioEngine } from "$/modules/audio/audio-engine.ts";
 import {
 	displayRomanizationInSyncAtom,
 	highlightActiveWordAtom,
 	highlightErrorsAtom,
-	LayoutMode,
-	layoutModeAtom,
 	showTimestampsAtom,
 } from "$/modules/settings/states/index.ts";
 import { visualizeTimestampUpdateAtom } from "$/modules/settings/states/sync.ts";
@@ -62,7 +61,6 @@ import { RubyEditor } from "../tools/RubyEditor.tsx";
 import { buildRubySelectionId } from "../utils/lyric-states.ts";
 import { normalizeLineTime } from "../utils/normalize-line-time.ts";
 import styles from "./index.module.css";
-import { LyricLineMenu } from "./lyric-line-menu.tsx";
 import { LyricWordMenu } from "./lyric-word-menu";
 
 const isDraggingAtom = atom(false);
@@ -309,12 +307,6 @@ const LyricWordViewEditSpan = ({
 					className={className}
 					onDoubleClick={onDoubleClick}
 					onClick={(evt) => {
-						console.log("[LyricWord] click", {
-							button: evt.button,
-							target: (evt.target as HTMLElement | null)?.tagName,
-							toolMode,
-							isWordSelected,
-						});
 						evt.stopPropagation();
 						evt.preventDefault();
 						onWordSelect(evt);
@@ -761,15 +753,6 @@ const LyricSyncWordView: FC<{
 		() => atom((get) => get(selectedWordsAtom).has(syncId)),
 		[syncId],
 	);
-	const isWordActiveAtom = useMemo(
-		() =>
-			atom((get) => {
-				const currentTime = get(currentTimeAtom);
-				return currentTime >= startTime && currentTime < endTime;
-			}),
-		[startTime, endTime],
-	);
-	const isWordActive = useAtomValue(isWordActiveAtom);
 	const isWordSelected = useAtomValue(isWordSelectedAtom);
 	const setSelectedWords = useSetImmerAtom(selectedWordsAtom);
 	const setSelectedLines = useSetImmerAtom(selectedLinesAtom);
@@ -782,6 +765,36 @@ const LyricSyncWordView: FC<{
 
 	const startTimeRef = useRef<HTMLDivElement>(null);
 	const endTimeRef = useRef<HTMLDivElement>(null);
+
+	const wordContainerRef = useRef<HTMLDivElement>(null);
+	const isActiveRef = useRef(false);
+
+	useEffect(() => {
+		const updateActiveState = (timeInSeconds: number) => {
+			if (!wordContainerRef.current) return;
+			if (!highlightActiveWord) {
+				if (isActiveRef.current) {
+					isActiveRef.current = false;
+					wordContainerRef.current.classList.remove(styles.active);
+				}
+				return;
+			}
+			const currentMs = timeInSeconds * 1000;
+			const isActive = currentMs >= startTime && currentMs < endTime;
+			if (isActive !== isActiveRef.current) {
+				isActiveRef.current = isActive;
+				if (isActive) {
+					wordContainerRef.current.classList.add(styles.active);
+				} else {
+					wordContainerRef.current.classList.remove(styles.active);
+				}
+			}
+		};
+
+		updateActiveState(audioEngine.musicCurrentTime);
+		audioEngine.onTimeUpdate(updateActiveState);
+		return () => audioEngine.offTimeUpdate(updateActiveState);
+	}, [startTime, endTime, highlightActiveWord]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 用于呈现时间戳更新效果
 	useEffect(() => {
@@ -841,7 +854,6 @@ const LyricSyncWordView: FC<{
 				styles.sync,
 				isWordSelected && styles.selected,
 				isWordBlank && styles.blank,
-				isWordActive && highlightActiveWord && styles.active,
 				hasError &&
 					(toolMode === ToolMode.Edit ||
 						(toolMode === ToolMode.Sync &&
@@ -853,10 +865,8 @@ const LyricSyncWordView: FC<{
 		[
 			isWordBlank,
 			isWordSelected,
-			isWordActive,
 			hasError,
 			toolMode,
-			highlightActiveWord,
 			showTimestamps,
 			highlightErrors,
 			hasRadical,
@@ -865,6 +875,7 @@ const LyricSyncWordView: FC<{
 
 	return (
 		<div
+			ref={wordContainerRef}
 			className={className}
 			onClick={(evt) => {
 				evt.stopPropagation();
@@ -964,17 +975,17 @@ export const LyricWordView: FC<{
 	wordIndex: number;
 	line: LyricLine;
 	lineIndex: number;
-}> = memo(({ wordAtom, wordIndex, line, lineIndex }) => {
+	advanced: boolean;
+}> = memo(({ wordAtom, wordIndex, line, lineIndex, advanced }) => {
 	const word = useAtomValue(wordAtom);
 	const toolMode = useAtomValue(toolModeAtom);
-	const layoutMode = useAtomValue(layoutModeAtom);
 
 	const isWordBlank = useWordBlank(word.word);
 	const hasRuby = word.ruby && word.ruby.length > 0;
 
 	return (
 		<div>
-			{toolMode === ToolMode.Edit && layoutMode === LayoutMode.Simple && (
+			{toolMode === ToolMode.Edit && !advanced && (
 				<LyricWorldViewEdit
 					wordAtom={wordAtom}
 					line={line}
@@ -982,7 +993,7 @@ export const LyricWordView: FC<{
 					wordIndex={wordIndex}
 				/>
 			)}
-			{toolMode === ToolMode.Edit && layoutMode === LayoutMode.Advance && (
+			{toolMode === ToolMode.Edit && advanced && (
 				<LyricWordViewEditAdvance
 					wordAtom={wordAtom}
 					line={line}

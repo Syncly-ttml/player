@@ -1,6 +1,7 @@
 import { LatencyTestDialog } from "$/modules/audio/modals/LatencyTest.tsx";
 import { ImportFromLRCLIB } from "$/modules/lrclib/modals/ImportDialog.tsx";
 import { ReplaceWordDialog } from "$/modules/lyric-editor/tools/ReplaceWordDialog.tsx";
+import { SyllableSmoothingDialog } from "$/modules/lyric-editor/tools/SyllableSmoothingDialog.tsx";
 import { TimeShiftDialog } from "$/modules/lyric-editor/tools/TimeShift.tsx";
 import { DistributeRomanizationDialog } from "$/modules/project/modals/DistributeRomanization.tsx";
 import { HistoryRestoreDialog } from "$/modules/project/modals/HistoryRestore.tsx";
@@ -11,6 +12,7 @@ import { AdvancedSegmentationDialog } from "$/modules/segmentation/components/Ad
 import { SplitWordDialog } from "$/modules/segmentation/components/split-word.tsx";
 import { SettingsDialog } from "$/modules/settings/modals/index.tsx";
 import { ConfirmationDialog } from "./confirmation.tsx";
+import { TtmlErrorDialog } from "./TtmlErrorDialog.tsx";
 
 export const Dialogs = () => {
 	return (
@@ -27,7 +29,9 @@ export const Dialogs = () => {
 			<HistoryRestoreDialog />
 			<AdvancedSegmentationDialog />
 			<TimeShiftDialog />
+			<SyllableSmoothingDialog />
 			<DistributeRomanizationDialog />
+			<TtmlErrorDialog />
 		</>
 	);
 };

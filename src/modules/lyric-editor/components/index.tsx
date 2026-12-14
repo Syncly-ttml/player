@@ -9,10 +9,10 @@
  * https://github.com/amll-dev/amll-ttml-tool/blob/main/LICENSE
  */
 
-import { MyLocation24Regular } from "@fluentui/react-icons";
-import { Box, Button, Flex, Text } from "@radix-ui/themes";
-import { atom, useAtomValue } from "jotai";
-import { splitAtom } from "jotai/utils";
+import { Box, ContextMenu, Flex, Text } from "@radix-ui/themes";
+import { atom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { selectAtom, splitAtom } from "jotai/utils";
+import { useSetImmerAtom } from "jotai-immer";
 import { focusAtom } from "jotai-optics";
 import {
 	type FC,
@@ -22,23 +22,45 @@ import {
 	useImperativeHandle,
 	useMemo,
 	useRef,
+	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "react-toastify";
 import { ViewportList, type ViewportListRef } from "react-viewport-list";
-import { currentTimeAtom } from "$/modules/audio/states";
+import { useFileOpener } from "$/hooks/useFileOpener.ts";
+import { audioEngine } from "$/modules/audio/audio-engine.ts";
+import { useLyricListDrag } from "$/modules/lyric-drag/useLyricListDrag";
+import { LayoutMode, layoutModeAtom } from "$/modules/settings/states/index.ts";
 import {
+	locateActionAtom,
 	lyricLinesAtom,
 	selectedLinesAtom,
 	ToolMode,
 	toolModeAtom,
 } from "$/states/main.ts";
-import type { LyricLine } from "$/types/ttml.ts";
-import { LyricLineView } from "./lyric-line-view";
+import { outlineJumpActionAtom } from "$/states/sidebar.ts";
+import { type LyricLine, newLyricLine } from "$/types/ttml.ts";
 import styles from "./index.module.css";
+import { LyricLineView } from "./lyric-line-view";
 
 const lyricLinesOnlyAtom = splitAtom(
 	focusAtom(lyricLinesAtom, (o) => o.prop("lyricLines")),
 );
+
+const lyricLineIdsAtom = selectAtom(
+	lyricLinesAtom,
+	(state) => state.lyricLines.map((line) => line.id),
+	(prev, next) =>
+		prev.length === next.length && prev.every((id, i) => id === next[i]),
+);
+
+const lyricIdToIndexMapAtom = selectAtom(lyricLineIdsAtom, (ids) => {
+	const map = new Map<string, number>();
+	ids.forEach((id, index) => {
+		map.set(id, index);
+	});
+	return map;
+});
 
 const findCurrentLineIndex = (lines: LyricLine[], currentTime: number) => {
 	const scan = (predicate?: (line: LyricLine) => boolean) => {
@@ -64,34 +86,76 @@ const findCurrentLineIndex = (lines: LyricLine[], currentTime: number) => {
 };
 
 export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
+	const store = useStore();
 	const editLyric = useAtomValue(lyricLinesOnlyAtom);
-	const lyricLines = useAtomValue(lyricLinesAtom).lyricLines;
-	const currentTime = useAtomValue(currentTimeAtom);
+	const editLyricLines = useSetImmerAtom(lyricLinesAtom);
+	const setSelectedLines = useSetAtom(selectedLinesAtom);
+	const toolMode = useAtomValue(toolModeAtom);
+	const layoutMode = useAtomValue(layoutModeAtom);
+	const advanced =
+		toolMode === ToolMode.Edit && layoutMode === LayoutMode.Advance;
+	const locateAction = useAtomValue(locateActionAtom);
+	const jumpAction = useAtomValue(outlineJumpActionAtom);
+
+	const [firstVisibleIndex, setFirstVisibleIndex] = useState(-1);
+	const [listLayout, setListLayout] = useState({ advanced, initialIndex: -1 });
+	if (listLayout.advanced !== advanced) {
+		setListLayout({
+			advanced,
+			initialIndex: editLyric.length ? firstVisibleIndex : -1,
+		});
+	}
+
+	const handleViewportIndexesChange = useCallback(
+		([first]: [number, number]) => {
+			setFirstVisibleIndex(first);
+		},
+		[],
+	);
+
+	const { t } = useTranslation();
+	const { openFile } = useFileOpener();
+
 	const viewRef = useRef<ViewportListRef>(null);
 	const viewElRef = useRef<HTMLDivElement>(null);
-	const toolMode = useAtomValue(toolModeAtom);
-	const { t } = useTranslation();
+	const lastHandledLocateRef = useRef(locateAction);
+	const lastHandledJumpRef = useRef<number | null>(null);
+
+	const handlePasteTTML = useCallback(async () => {
+		try {
+			const text = await navigator.clipboard.readText();
+			if (!text) return;
+			const file = new File([text], "lyric.ttml", {
+				type: "application/xml",
+			});
+			openFile(file, "ttml");
+		} catch {
+			toast.error(t("error.pasteClipboardFailed", "读取剪贴板失败"));
+		}
+	}, [openFile, t]);
+
+	const handleNewLine = useCallback(() => {
+		editLyricLines((state) => {
+			state.lyricLines.push(newLyricLine());
+		});
+	}, [editLyricLines]);
 
 	const scrollToIndexAtom = useMemo(
 		() =>
 			atom((get) => {
 				if (toolMode !== ToolMode.Sync) return;
 				const selectedLines = get(selectedLinesAtom);
-				let scrollToIndex = Number.NaN;
-				let i = 0;
-				for (const lineAtom of editLyric) {
-					const line = get(lineAtom);
-					if (selectedLines.has(line.id)) {
-						scrollToIndex = i;
-						break;
+				if (selectedLines.size === 0) return;
+				const idToIndexMap = get(lyricIdToIndexMapAtom);
+				for (const id of selectedLines) {
+					const index = idToIndexMap.get(id);
+					if (index !== undefined) {
+						return index;
 					}
-
-					i++;
 				}
-				if (Number.isNaN(scrollToIndex)) return;
-				return scrollToIndex;
+				return;
 			}),
-		[editLyric, toolMode],
+		[toolMode],
 	);
 	const scrollToIndex = useAtomValue(scrollToIndexAtom);
 
@@ -106,21 +170,50 @@ export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
 		});
 	}, []);
 
+	const handleLocate = useCallback(() => {
+		const lines = store.get(lyricLinesAtom).lyricLines;
+		const currentTime = audioEngine.musicCurrentTime * 1000;
+		const index = findCurrentLineIndex(lines, currentTime);
+		if (index === -1) return;
+		scrollToLineIndex(index);
+		const targetLine = lines[index];
+		if (targetLine) {
+			setSelectedLines(new Set([targetLine.id]));
+		}
+	}, [store, scrollToLineIndex, setSelectedLines]);
+
 	useEffect(() => {
 		if (scrollToIndex === undefined) return;
 		scrollToLineIndex(scrollToIndex);
 	}, [scrollToIndex, scrollToLineIndex]);
 
-	const handleLocate = useCallback(() => {
-		const index = findCurrentLineIndex(lyricLines, currentTime);
-		if (index === -1) return;
-		scrollToLineIndex(index);
-	}, [currentTime, lyricLines, scrollToLineIndex]);
+	useEffect(() => {
+		if (locateAction > 0 && locateAction !== lastHandledLocateRef.current) {
+			lastHandledLocateRef.current = locateAction;
+			handleLocate();
+		}
+	}, [locateAction, handleLocate]);
+
+	useEffect(() => {
+		if (!jumpAction || jumpAction.ts === lastHandledJumpRef.current) return;
+		lastHandledJumpRef.current = jumpAction.ts;
+		const idToIndexMap = store.get(lyricIdToIndexMapAtom);
+		const targetIndex = idToIndexMap.get(jumpAction.id);
+		if (targetIndex !== undefined && targetIndex !== -1) {
+			scrollToLineIndex(targetIndex);
+		}
+	}, [jumpAction, store, scrollToLineIndex]);
+
+	const { onPointerDown } = useLyricListDrag({
+		containerRef: viewElRef,
+		source: "main",
+		disableDrag: toolMode !== ToolMode.Edit,
+	});
 
 	useImperativeHandle(ref, () => viewElRef.current as HTMLDivElement, []);
 
-	if (editLyric.length === 0)
-		return (
+	const innerView =
+		editLyric.length === 0 ? (
 			<Flex
 				flexGrow="1"
 				gap="2"
@@ -128,6 +221,7 @@ export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
 				justify="center"
 				direction="column"
 				height="100%"
+				style={{ width: "100%", height: "100%" }}
 				ref={ref}
 			>
 				<Text color="gray">{t("app.empty.title", "没有歌词行")}</Text>
@@ -138,42 +232,72 @@ export const LyricLinesView: FC = forwardRef<HTMLDivElement>((_props, ref) => {
 					)}
 				</Text>
 			</Flex>
-		);
-	return (
-		<Box flexGrow="1" className={styles.lyricLinesWrapper}>
+		) : (
 			<Box
 				flexGrow="1"
-				style={{
-					padding: toolMode === ToolMode.Sync ? "20vh 0" : undefined,
-					maxHeight: "100%",
-					overflowY: "auto",
-				}}
-				ref={viewElRef}
+				className={styles.lyricLinesWrapper}
+				height="100%"
+				style={{ width: "100%", height: "100%" }}
 			>
-				<ViewportList
-					overscan={10}
-					items={editLyric}
-					ref={viewRef}
-					viewportRef={viewElRef}
+				<Box
+					flexGrow="1"
+					style={{
+						padding: toolMode === ToolMode.Sync ? "20vh 0" : undefined,
+						maxHeight: "100%",
+						overflowY: "auto",
+						position: "relative",
+					}}
+					ref={viewElRef}
 				>
-					{(lineAtom, i) => (
-						<LyricLineView
-							key={`${lineAtom}`}
-							lineAtom={lineAtom}
-							lineIndex={i}
-						/>
-					)}
-				</ViewportList>
+					<div className={styles.dropIndicator} />
+
+					<ViewportList
+						// Re-measure from the visible line when the editing layout changes.
+						key={String(advanced)}
+						initialIndex={listLayout.initialIndex}
+						onViewportIndexesChange={handleViewportIndexesChange}
+						overscan={advanced ? 1 : 10}
+						items={editLyric}
+						ref={viewRef}
+						viewportRef={viewElRef}
+					>
+						{(lineAtom, i) => (
+							<LyricLineView
+								key={`${lineAtom}`}
+								lineAtom={lineAtom}
+								lineIndex={i}
+								advanced={advanced}
+								onPointerDown={onPointerDown}
+							/>
+						)}
+					</ViewportList>
+				</Box>
 			</Box>
-			<Button
-				className={styles.locateButton}
-				variant="soft"
-				onClick={handleLocate}
-				title={t("lyricEditor.locate", "定位")}
+		);
+
+	return (
+		<ContextMenu.Root>
+			<ContextMenu.Trigger
+				style={{
+					display: "flex",
+					flexDirection: "column",
+					flexGrow: 1,
+					width: "100%",
+					height: "100%",
+					minHeight: 0,
+				}}
 			>
-				<MyLocation24Regular />
-			</Button>
-		</Box>
+				{innerView}
+			</ContextMenu.Trigger>
+			<ContextMenu.Content>
+				<ContextMenu.Item onSelect={handlePasteTTML}>
+					{t("contextMenu.pasteTTML", "粘贴 TTML")}
+				</ContextMenu.Item>
+				<ContextMenu.Item onSelect={handleNewLine}>
+					{t("contextMenu.newLine", "新建行")}
+				</ContextMenu.Item>
+			</ContextMenu.Content>
+		</ContextMenu.Root>
 	);
 });
 
